@@ -200,8 +200,7 @@ varying vec2 P;
 "#;
 
 pub const PAPER_FRAG: &str = r#"
-const float CUTY = 407.0;
-const float TH = 0.42;
+#define CUTY (SZ.y - BELOW_CUT)
 const float PI = 3.14159265;
 vec2 local(vec2 s) {
     return (s - pv) / sc + SZ;

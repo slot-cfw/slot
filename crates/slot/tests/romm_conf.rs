@@ -10,9 +10,7 @@ fn full() -> RommConf {
         server: "nas.local".into(),
         port: Some(8080),
         self_signed: true,
-        client_id: "abc123".into(),
         device_id: Some("dev-1".into()),
-        token: Some("rmm_secret".into()),
     }
 }
 
@@ -82,29 +80,15 @@ fn unpair_keeps_the_connection_settings() {
     conf.unpair();
     assert!(!conf.paired());
     assert_eq!(conf.device_id, None);
-    assert_eq!(conf.token, None);
     assert_eq!(conf.server, "nas.local");
     assert_eq!(conf.port, Some(8080));
     assert!(conf.self_signed);
-    assert_eq!(conf.client_id, "abc123");
 }
 
 #[test]
-fn client_id_stays_stable_once_written() {
+fn the_token_never_lands_in_the_conf() {
     let dir = root();
-    let conf = RommConf {
-        server: "romm.example.com".into(),
-        ..RommConf::default()
-    };
-    conf.save(dir.path()).unwrap();
-    let first = RommConf::load(dir.path()).client_id;
-    assert_eq!(first.len(), 32);
-    assert!(first.chars().all(|c| c.is_ascii_hexdigit()));
-    conf.save(dir.path()).unwrap();
-    assert_eq!(RommConf::load(dir.path()).client_id, first);
-    let mut edited = RommConf::load(dir.path());
-    edited.server = "other".into();
-    edited.save(dir.path()).unwrap();
-    assert_eq!(RommConf::load(dir.path()).client_id, first);
-    assert!(dir.path().join(ROMM_CONF).exists());
+    full().save(dir.path()).unwrap();
+    let text = std::fs::read_to_string(dir.path().join(ROMM_CONF)).unwrap();
+    assert!(!text.contains("token"), "{text}");
 }

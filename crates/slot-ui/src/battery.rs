@@ -25,6 +25,7 @@ pub struct Gauge {
     pub battery: Option<Battery>,
     pub percent: Printed,
     pub wifi: Option<NetFace>,
+    pub alert: Option<NetFace>,
 }
 
 impl Gauge {

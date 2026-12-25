@@ -2,7 +2,9 @@ mod common;
 
 use common::{app_booting_at, tmp_root_with_carts, CLOCK_IS_SET};
 use slot::app::{App, KeyboardFor, Phase};
-use slot::romm::{PairFail, Protocol, RommConf, RommEvent, RommJob, RommJobs};
+use slot::romm::{
+    PairFail, Protocol, RommConf, RommEvent, RommIssue, RommJob, RommJobs, SyncAsk, SyncPhase,
+};
 use slot_input::{Action, Btn, Millis};
 use slot_store::{write_slot_state, Platform, SlotState};
 use slot_ui::QuickRow;
@@ -50,7 +52,6 @@ fn open_at(a: &mut App, row: QuickRow) {
 fn pair(a: &mut App) {
     a.romm.server = "romm.local".into();
     a.romm.device_id = Some("d1".into());
-    a.romm.token = Some("t1".into());
 }
 
 fn shown(a: &App, page: &[QuickRow]) -> Vec<QuickRow> {
@@ -128,7 +129,6 @@ fn server_keyboard_saves_to_conf() {
     assert_eq!(a.romm.server, "q");
     let saved = RommConf::load(d.path());
     assert_eq!(saved.server, "q");
-    assert!(!saved.client_id.is_empty());
 }
 
 #[test]
@@ -187,13 +187,12 @@ fn pair_refuses_an_empty_server() {
 }
 
 #[test]
-fn pair_saves_the_conf_with_a_client_id() {
+fn pair_saves_the_conf() {
     let (d, mut a) = booted();
     a.romm.server = "romm.local".into();
     open_at(&mut a, QuickRow::RommPair);
     press(&mut a, Btn::A);
-    assert!(!RommConf::load(d.path()).client_id.is_empty());
-    assert!(!a.romm.client_id.is_empty());
+    assert_eq!(RommConf::load(d.path()).server, "romm.local");
 }
 
 #[test]
@@ -203,7 +202,59 @@ fn paired_page_shows_status_server_disconnect() {
     open_at(&mut a, QuickRow::Romm);
     press(&mut a, Btn::A);
     assert_eq!(a.quick_menu(), Some(QuickRow::RommStatus));
+    assert_eq!(
+        shown(&a, &QuickRow::ROMM),
+        [
+            QuickRow::RommStatus,
+            QuickRow::RommPairedServer,
+            QuickRow::RommDisconnect
+        ]
+    );
+}
+
+fn issue(what: &str, why: &str) -> RommIssue {
+    RommIssue {
+        what: what.into(),
+        why: why.into(),
+        detail: String::new(),
+    }
+}
+
+#[test]
+fn issues_show_a_row_that_prints_them() {
+    let (_d, mut a, script) = paired_on_the_shelf();
+    let issues = vec![
+        issue("Emerald", "Save conflict"),
+        issue("Server", "Installs off"),
+    ];
+    script
+        .events
+        .lock()
+        .unwrap()
+        .push(RommEvent::Issues(issues.clone()));
+    pump(&mut a);
+    assert_eq!(a.romm_issues(), issues.as_slice());
+    assert_eq!(a.romm_texts()[4], "2");
     assert_eq!(shown(&a, &QuickRow::ROMM), QuickRow::ROMM_PAIRED.to_vec());
+    open_at(&mut a, QuickRow::RommIssues);
+    press(&mut a, Btn::A);
+    assert!(a.printout_open());
+    press(&mut a, Btn::B);
+    pump(&mut a);
+    assert!(!a.printout_open());
+    assert_eq!(a.quick_menu(), Some(QuickRow::RommIssues));
+}
+
+#[test]
+fn fixed_issues_hide_the_row() {
+    let (_d, mut a, script) = paired_on_the_shelf();
+    let push = |e: RommEvent| script.events.lock().unwrap().push(e);
+    push(RommEvent::Issues(vec![issue("Tetris", "Sync failed")]));
+    pump(&mut a);
+    push(RommEvent::Issues(Vec::new()));
+    pump(&mut a);
+    assert!(a.romm_issues().is_empty());
+    assert!(a.hidden_rows().contains(&QuickRow::RommIssues));
 }
 
 #[derive(Clone, Default)]
@@ -256,7 +307,7 @@ fn pair_screen_shows_code_and_b_cancels() {
     assert!(matches!(a.phase(), Phase::RommPair));
     assert!(matches!(
         script.asked.lock().unwrap().as_slice(),
-        [RommJob::Pair(conf)] if conf.server == "romm.example.com" && !conf.client_id.is_empty()
+        [RommJob::Pair(conf)] if conf.server == "romm.example.com"
     ));
     script.events.lock().unwrap().push(RommEvent::PairShow {
         url: "https://romm.example.com/pair/device?user_code=K7M2QX9P".into(),
@@ -316,16 +367,14 @@ fn too_old_offers_no_retry() {
 }
 
 #[test]
-fn paired_writes_token_to_conf() {
+fn paired_writes_the_device_to_conf() {
     let (d, mut a) = booted();
     let script = pairing(&mut a);
     script.events.lock().unwrap().push(RommEvent::Paired {
-        token: "rmm_secret".into(),
         device_id: "dev-9".into(),
     });
     pump(&mut a);
     let saved = RommConf::load(d.path());
-    assert_eq!(saved.token.as_deref(), Some("rmm_secret"));
     assert_eq!(saved.device_id.as_deref(), Some("dev-9"));
     assert!(a.romm.paired());
     assert!(matches!(a.phase(), Phase::QuickMenu { .. }));
@@ -339,12 +388,10 @@ fn paired_after_leaving_the_screen_is_still_stored() {
     press(&mut a, Btn::B);
     assert!(!matches!(a.phase(), Phase::RommPair));
     script.events.lock().unwrap().push(RommEvent::Paired {
-        token: "late".into(),
         device_id: "dev-7".into(),
     });
     pump(&mut a);
     let saved = RommConf::load(d.path());
-    assert_eq!(saved.token.as_deref(), Some("late"));
     assert_eq!(saved.device_id.as_deref(), Some("dev-7"));
     assert!(a.romm.paired());
     assert!(!matches!(a.phase(), Phase::RommPair));
@@ -395,7 +442,6 @@ fn start_goes_out_right_after_paired() {
     let (_d, mut a) = booted();
     let script = pairing(&mut a);
     script.events.lock().unwrap().push(RommEvent::Paired {
-        token: "t".into(),
         device_id: "d".into(),
     });
     pump(&mut a);
@@ -404,7 +450,7 @@ fn start_goes_out_right_after_paired() {
         .lock()
         .unwrap()
         .iter()
-        .any(|j| matches!(j, RommJob::Start(c) if c.token.as_deref() == Some("t"))));
+        .any(|j| matches!(j, RommJob::Start(c) if c.device_id.as_deref() == Some("d"))));
 }
 
 #[test]
@@ -435,7 +481,70 @@ fn does_not_poll_in_a_game() {
 fn insert_stops_the_download() {
     let (_d, mut a, script) = paired_on_the_shelf();
     a.apply(Action::Insert);
-    assert_eq!(script.asked.lock().unwrap().last(), Some(&RommJob::Stop));
+    assert!(script.asked.lock().unwrap().contains(&RommJob::Stop));
+}
+
+fn synced(script: &Script, phase: SyncPhase) -> Option<SyncAsk> {
+    script.asked.lock().unwrap().iter().find_map(|j| match j {
+        RommJob::Sync(ask) if ask.phase == phase => Some(ask.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn insert_holds_the_core_for_a_pre_sync() {
+    let (d, mut a, script) = paired_on_the_shelf();
+    a.apply(Action::Insert);
+    let pre = synced(&script, SyncPhase::Pre).expect("no pre sync");
+    assert!(pre.rom.starts_with(d.path()), "{:?}", pre.rom);
+    assert_eq!(pre.core, "mgba");
+    assert!(a.sync_holds());
+    script.events.lock().unwrap().push(RommEvent::Synced {
+        rom: pre.rom.clone(),
+    });
+    pump(&mut a);
+    assert!(!a.sync_holds());
+}
+
+#[test]
+fn a_slow_pre_sync_lets_the_game_start_after_five_seconds() {
+    let (_d, mut a, script) = paired_on_the_shelf();
+    a.apply(Action::Insert);
+    advance(&mut a, 4_000);
+    assert!(a.sync_holds());
+    advance(&mut a, 1_500);
+    assert!(!a.sync_holds());
+    assert!(script
+        .asked
+        .lock()
+        .unwrap()
+        .contains(&RommJob::SyncTimedOut));
+}
+
+#[test]
+fn no_pre_sync_without_wifi_or_pairing() {
+    let (_d, mut a, script) = paired_on_the_shelf();
+    a.set_wifi(slot::wifi::Wifi::inline(Box::new(slot::wifi::Fake::demo())));
+    advance(&mut a, 1);
+    a.apply(Action::Insert);
+    assert!(!a.sync_holds());
+    assert!(synced(&script, SyncPhase::Pre).is_none());
+    let (_d, mut a) = booted();
+    let script = scripted(&mut a);
+    a.apply(Action::Insert);
+    assert!(!a.sync_holds());
+    assert!(synced(&script, SyncPhase::Pre).is_none());
+}
+
+#[test]
+fn eject_pushes_the_game_after_its_save_is_written() {
+    let (_d, mut a, script) = paired_on_the_shelf();
+    a.apply(Action::Insert);
+    let pre = synced(&script, SyncPhase::Pre).unwrap();
+    a.apply(Action::Eject);
+    assert!(!a.sync_holds());
+    let post = synced(&script, SyncPhase::Post).expect("no post sync");
+    assert_eq!(post.rom, pre.rom);
 }
 
 #[test]
@@ -464,6 +573,30 @@ fn losing_wifi_stops_and_its_return_claims_once_at_once() {
     assert_eq!(claims(&script), 2);
     advance(&mut a, 1);
     assert_eq!(claims(&script), 2);
+}
+
+#[test]
+fn wifi_coming_back_refreshes_the_library_once() {
+    let (_d, mut a, script) = paired_on_the_shelf();
+    let refreshes = |script: &Script| {
+        script
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|j| **j == RommJob::Refresh)
+            .count()
+    };
+    advance(&mut a, 1);
+    let before = refreshes(&script);
+    a.set_wifi(slot::wifi::Wifi::inline(Box::new(slot::wifi::Fake::demo())));
+    advance(&mut a, 1);
+    assert!(!a.wifi_up());
+    common::connect(&mut a);
+    advance(&mut a, 1);
+    assert_eq!(refreshes(&script), before + 1);
+    advance(&mut a, 60_000);
+    assert_eq!(refreshes(&script), before + 1);
 }
 
 #[test]

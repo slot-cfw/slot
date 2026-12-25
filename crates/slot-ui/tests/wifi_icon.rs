@@ -9,6 +9,7 @@ fn gauge(wifi: bool) -> Gauge {
         battery: None,
         percent: Printed::new(TexId::from_raw(1), 50),
         wifi: wifi.then_some((WIFI, 18, 14)),
+        alert: None,
     }
 }
 

@@ -3,10 +3,13 @@ use std::thread;
 
 use crate::app::shift_down;
 use crate::editing::{ease_in, ease_out};
-use slot_gfx::{paper_flap_shows, Canvas, Compositor, Draw, GfxError, TexId, OUT_H, OUT_W};
+use slot_gfx::{
+    paper_bow_ends, paper_flap_shows, Canvas, Compositor, Draw, GfxError, TexId, OUT_H, OUT_W,
+};
 use slot_input::Millis;
 use slot_ui::{
-    cover_bytes, default_background, ease, receipt_blank_at, receipt_face_at, ReceiptText, UndoFace,
+    cover_bytes, default_background, ease, receipt_blank_at, receipt_face_at, receipt_lines_at,
+    receipt_lines_window_at, ReceiptText, UndoFace,
 };
 
 const SLIDE: Millis = 260;
@@ -50,6 +53,7 @@ const FOLD_TO: f32 = 500.0;
 const FLAT: f32 = -60.0;
 const WHOLE_CUT: f32 = 400.0;
 const NO_CUT: f32 = -1.0;
+const SCROLL_SPEED: f32 = 360.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cue {
@@ -66,6 +70,7 @@ pub struct Paper {
     pub fold: f32,
     pub tear: f32,
     pub bow: bool,
+    pub length: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,6 +90,10 @@ pub struct PrintScene {
     hushed: bool,
     skipped: bool,
     ahead: Millis,
+    length: f32,
+    scroll: f32,
+    steer: f32,
+    since: Millis,
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -103,10 +112,11 @@ fn held(y: f32, lift: f32, fold: f32, tear: f32) -> Paper {
         fold,
         tear,
         bow: false,
+        length: SHEET_H,
     }
 }
 
-fn resting(y: f32, lift: f32) -> Paper {
+fn resting(y: f32, lift: f32, length: f32) -> Paper {
     Paper {
         pivot: (REST_X, y),
         scale: 1.0,
@@ -114,6 +124,7 @@ fn resting(y: f32, lift: f32) -> Paper {
         fold: FLAT,
         tear: WHOLE_CUT,
         bow: true,
+        length,
     }
 }
 
@@ -134,10 +145,27 @@ fn carried(a: Millis) -> Paper {
         fold: FOLD_TO,
         tear: WHOLE_CUT,
         bow: false,
+        length: SHEET_H,
     }
 }
 
-fn opening(t: Millis) -> PrintFrame {
+fn bow_shift(length: f32) -> [f32; 2] {
+    let [head, foot] = paper_bow_ends(length);
+    let [head_n, foot_n] = paper_bow_ends(SHEET_H);
+    [head - head_n, foot - foot_n]
+}
+
+fn scroll_room(length: f32) -> f32 {
+    let [head, foot] = bow_shift(length);
+    (length - SHEET_H - head - foot).max(0.0)
+}
+
+fn rest_pivot(length: f32, scroll: f32) -> f32 {
+    REST_Y + length - SHEET_H - bow_shift(length)[0] - scroll
+}
+
+fn opening(t: Millis, length: f32, scroll: f32) -> PrintFrame {
+    let extra = length - SHEET_H;
     let up = PrintFrame {
         slide: 0.0,
         printer_y: 0.0,
@@ -188,9 +216,14 @@ fn opening(t: Millis) -> PrintFrame {
         },
         t if t < REST_AT => {
             let e = ease_out(ratio(t - RETURN_AT, RETURN));
-            front(resting(lerp(BELOW, REST_Y, e), lerp(16.0, 9.0, e)))
+            let rest = rest_pivot(length, scroll);
+            front(resting(
+                lerp(BELOW + extra, rest, e),
+                lerp(16.0, 9.0, e),
+                length,
+            ))
         }
-        _ => front(resting(REST_Y, 9.0)),
+        _ => front(resting(rest_pivot(length, scroll), 9.0, length)),
     }
 }
 
@@ -211,7 +244,7 @@ fn closing_time(base: &PrintFrame) -> Millis {
 fn cleared(base: &PrintFrame, paper: Paper, a: f32) -> Paper {
     let y = paper.pivot.1;
     let to = match base.paper_in_front {
-        true => BELOW,
+        true => BELOW + paper.length - SHEET_H,
         false => y + BELOW - REST_Y,
     };
     Paper {
@@ -275,7 +308,38 @@ impl PrintScene {
             hushed: false,
             skipped: false,
             ahead: 0,
+            length: SHEET_H,
+            scroll: 0.0,
+            steer: 0.0,
+            since: now,
         }
+    }
+
+    pub fn set_length(&mut self, length: f32) {
+        self.length = length.max(SHEET_H);
+    }
+
+    fn rested_at(&self) -> Millis {
+        (self.start + REST_AT).saturating_sub(self.ahead)
+    }
+
+    fn scroll_at(&self, now: Millis) -> f32 {
+        let from = self.since.max(self.rested_at());
+        let moved = self.steer * SCROLL_SPEED * now.saturating_sub(from) as f32 / 1000.0;
+        (self.scroll + moved).clamp(0.0, scroll_room(self.length))
+    }
+
+    pub fn steer(&mut self, now: Millis, dir: f32) {
+        if self.stop.is_some() {
+            return;
+        }
+        self.scroll = self.scroll_at(now);
+        self.steer = dir;
+        self.since = now;
+    }
+
+    pub fn scrolling(&self) -> bool {
+        self.steer != 0.0
     }
 
     fn elapsed(&self, now: Millis) -> Millis {
@@ -298,6 +362,7 @@ impl PrintScene {
 
     pub fn stop(&mut self, now: Millis) {
         if self.stop.is_none() {
+            self.steer(now, 0.0);
             self.stop = Some(self.elapsed(now));
         }
     }
@@ -310,9 +375,10 @@ impl PrintScene {
 
     pub fn frame(&self, now: Millis) -> PrintFrame {
         let t = self.elapsed(now);
+        let scroll = self.scroll_at(now);
         match self.stop.map(closes_from) {
-            Some(from) if t >= from => closing(&opening(from), t - from),
-            _ => opening(t),
+            Some(from) if t >= from => closing(&opening(from, self.length, scroll), t - from),
+            _ => opening(t, self.length, scroll),
         }
     }
 
@@ -320,7 +386,7 @@ impl PrintScene {
         let t = self.elapsed(now);
         self.stop
             .map(closes_from)
-            .is_some_and(|from| t >= from + closing_time(&opening(from)))
+            .is_some_and(|from| t >= from + closing_time(&opening(from, self.length, self.scroll)))
     }
 
     pub fn cues(&mut self, now: Millis) -> Vec<Cue> {
@@ -358,6 +424,14 @@ pub struct StageArt {
 
 pub struct PrintArt {
     paper: UndoFace,
+    tall: Option<UndoFace>,
+    length: f32,
+}
+
+impl PrintArt {
+    pub fn length(&self) -> f32 {
+        self.length
+    }
 }
 
 pub enum PaperJob {
@@ -366,6 +440,7 @@ pub enum PaperJob {
         text: ReceiptText,
     },
     Blank(Vec<String>),
+    Lines(Vec<slot_ui::ReceiptLine>),
 }
 
 fn lamp_disc() -> UndoFace {
@@ -394,8 +469,28 @@ pub fn print_art(job: PaperJob, scale: f32) -> Option<PrintArt> {
             let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
             receipt_blank_at(&lines, scale)
         }
+        PaperJob::Lines(lines) => {
+            let full = receipt_lines_at(&lines, scale);
+            let normal = (SHEET_H * scale).round() as u32;
+            if full.h <= normal {
+                return Some(PrintArt {
+                    paper: full,
+                    tall: None,
+                    length: SHEET_H,
+                });
+            }
+            return Some(PrintArt {
+                paper: receipt_lines_window_at(&lines, scale),
+                length: SHEET_H + (full.h - normal) as f32 / scale,
+                tall: Some(full),
+            });
+        }
     };
-    Some(PrintArt { paper })
+    Some(PrintArt {
+        paper,
+        tall: None,
+        length: SHEET_H,
+    })
 }
 
 pub fn stage_art() -> Option<StageArt> {
@@ -457,6 +552,7 @@ pub struct PrintTextures {
     printer: TexId,
     front: TexId,
     paper: TexId,
+    tall: TexId,
     lamp: (TexId, u32),
 }
 
@@ -468,6 +564,7 @@ impl PrintTextures {
             printer: c.create_texture(OUT_W, OUT_H, &art.printer),
             front: c.create_texture(OUT_W, OUT_H, &art.front),
             paper: c.create_texture(1, 1, &[0; 4]),
+            tall: c.create_texture(1, 1, &[0; 4]),
             lamp: (
                 c.create_texture(art.lamp.w, art.lamp.h, &art.lamp.rgba),
                 art.lamp.w,
@@ -481,12 +578,18 @@ impl PrintTextures {
 
     pub fn set_paper(&self, c: &mut Compositor, art: &PrintArt) {
         c.update_texture(self.paper, art.paper.w, art.paper.h, &art.paper.rgba);
+        if let Some(tall) = &art.tall {
+            c.update_texture(self.tall, tall.w, tall.h, &tall.rgba);
+        }
     }
 }
 
-fn paper_draw(tex: TexId, p: &Paper, shift: f32, flap: bool) -> Draw {
+fn paper_draw(tex: &PrintTextures, p: &Paper, shift: f32, flap: bool) -> Draw {
     Draw::Paper {
-        tex,
+        tex: match p.length > SHEET_H {
+            true => tex.tall,
+            false => tex.paper,
+        },
         pivot: [p.pivot.0 + shift, p.pivot.1],
         scale: p.scale,
         lift: p.lift,
@@ -494,6 +597,7 @@ fn paper_draw(tex: TexId, p: &Paper, shift: f32, flap: bool) -> Draw {
         tear: p.tear,
         bow: p.bow,
         flap,
+        length: p.length,
     }
 }
 
@@ -558,11 +662,103 @@ fn scene_draws(f: &PrintFrame, tex: &PrintTextures, canvas: Canvas, out: &mut Ve
     let Some(paper) = &f.paper else {
         return;
     };
-    out.push(paper_draw(tex.paper, paper, shift, false));
+    out.push(paper_draw(tex, paper, shift, false));
     if !f.paper_in_front {
         out.push(layer(tex.front, f.printer_y));
     }
     if paper_flap_shows(paper.fold) {
-        out.push(paper_draw(tex.paper, paper, shift, true));
+        out.push(paper_draw(tex, paper, shift, true));
+    }
+}
+
+pub struct Printout {
+    art: Option<PrintArtWorker>,
+    tex: Option<PrintTextures>,
+    length: Option<f32>,
+    scene: Option<PrintScene>,
+    stop_asked: bool,
+}
+
+impl Printout {
+    pub fn open(job: PaperJob, scale: f32) -> Printout {
+        Printout {
+            art: Some(PrintArtWorker::spawn(job, scale)),
+            tex: None,
+            length: None,
+            scene: None,
+            stop_asked: false,
+        }
+    }
+
+    pub fn poll(&mut self, now: Millis) {
+        if self.tex.is_some() && self.scene.is_none() && !self.stop_asked {
+            self.scene = Some(PrintScene::new(now));
+        }
+        let Some(scene) = &mut self.scene else {
+            return;
+        };
+        match self.length {
+            Some(length) => scene.set_length(length),
+            None => scene.hold_print(now),
+        }
+    }
+
+    pub fn take_art(&mut self) -> PrintArtState {
+        let Some(art) = &mut self.art else {
+            return PrintArtState::Pending;
+        };
+        let state = art.take();
+        if !matches!(state, PrintArtState::Pending) {
+            self.art = None;
+        }
+        state
+    }
+
+    pub fn set_tex(&mut self, tex: PrintTextures) {
+        self.tex = Some(tex);
+    }
+
+    pub fn set_paper_up(&mut self, length: f32) {
+        self.length = Some(length);
+    }
+
+    pub fn paper_up(&self) -> bool {
+        self.length.is_some()
+    }
+
+    pub fn fail(&mut self, now: Millis) {
+        self.art = None;
+        self.stop(now);
+    }
+
+    pub fn stop(&mut self, now: Millis) {
+        self.stop_asked = true;
+        if let Some(scene) = &mut self.scene {
+            scene.stop(now);
+        }
+    }
+
+    pub fn skip(&mut self, now: Millis) {
+        if let Some(scene) = self.scene.as_mut().filter(|_| self.length.is_some()) {
+            scene.skip(now);
+        }
+    }
+
+    pub fn steer(&mut self, now: Millis, dir: f32) {
+        if let Some(scene) = &mut self.scene {
+            scene.steer(now, dir);
+        }
+    }
+
+    pub fn cues(&mut self, now: Millis) -> Vec<Cue> {
+        self.scene.as_mut().map(|s| s.cues(now)).unwrap_or_default()
+    }
+
+    pub fn frame(&self, now: Millis) -> Option<(PrintFrame, PrintTextures)> {
+        Some((self.scene.as_ref()?.frame(now), self.tex?))
+    }
+
+    pub fn finished(&self, now: Millis) -> bool {
+        self.stop_asked && self.scene.as_ref().is_none_or(|s| s.done(now))
     }
 }

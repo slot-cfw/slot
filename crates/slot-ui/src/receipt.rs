@@ -10,6 +10,7 @@ const MODULE: usize = 7;
 const FIT_W: f32 = 204.0;
 const MIN_PX: f32 = 8.0;
 const STOP_Y: usize = 368;
+const LINES_TAIL: usize = 24;
 const STOP_LIGHT: f32 = 0.62;
 const STOP_DARK: f32 = 0.5;
 const TOOTH_W: usize = 6;
@@ -270,9 +271,11 @@ fn print(ink: &[f32], type_ink: &[f32], g: &Geo) -> UndoFace {
     let grain = blur(&rng.field(pw * ph), pw, ph, 1.1 * s);
     let mut rgba = vec![0u8; pw * ph * 4];
     for y in 0..ph {
-        let v = y as f32 / (ph - 1) as f32;
+        let sheet = PH as f32 * s - 1.0;
+        let head = y as f32 / sheet;
+        let foot = (ph - 1 - y) as f32 / sheet;
         let curl =
-            1.0 - 0.09 * (-(v / 0.055).powi(2)).exp() - 0.05 * (-((1.0 - v) / 0.045).powi(2)).exp();
+            1.0 - 0.09 * (-(head / 0.055).powi(2)).exp() - 0.05 * (-(foot / 0.045).powi(2)).exp();
         let band = 0.97 + 0.03 * (y as f32 / (3.7 * s) + phase).sin().signum();
         for (x, head_n) in head_noise.iter().enumerate() {
             let at = y * pw + x;
@@ -372,5 +375,59 @@ pub fn receipt_blank_at(lines: &[&str], scale: f32) -> UndoFace {
         .collect();
     let mut typed = type_ink(&rows, g.top_pad, &g);
     stamp_stop(&mut typed, &g);
+    print(&vec![0.0; g.pw * g.ph], &typed, &g)
+}
+
+pub struct ReceiptLine {
+    pub text: String,
+    pub px: f32,
+    pub gap: usize,
+}
+
+pub fn receipt_wrap(text: &str, px: f32) -> Vec<String> {
+    let upper = text.to_uppercase();
+    let Some(font) = text::label_font() else {
+        return vec![upper];
+    };
+    let mut lines: Vec<String> = Vec::new();
+    for word in upper.split_whitespace() {
+        match lines.last_mut() {
+            Some(last) if text::line_width(font, &format!("{last} {word}"), px, 0.0) <= FIT_W => {
+                last.push(' ');
+                last.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+    lines
+}
+
+pub fn receipt_lines_at(lines: &[ReceiptLine], scale: f32) -> UndoFace {
+    lines_face(lines, scale, true)
+}
+
+pub fn receipt_lines_window_at(lines: &[ReceiptLine], scale: f32) -> UndoFace {
+    lines_face(lines, scale, false)
+}
+
+fn lines_face(lines: &[ReceiptLine], scale: f32, grow: bool) -> UndoFace {
+    let mut g = geo(scale);
+    let tail = (LINES_TAIL as f32 * g.s).round() as usize;
+    let mut end = g.top_pad;
+    let mut rows: Vec<Line> = Vec::new();
+    for l in lines {
+        let row = line(l.text.to_uppercase(), l.px, l.gap, g.s);
+        if !grow && end + row.gap + tail > g.cut {
+            break;
+        }
+        end += row.gap;
+        rows.push(row);
+    }
+    if end + tail > g.cut {
+        let more = end + tail - g.cut;
+        g.cut += more;
+        g.ph += more;
+    }
+    let typed = type_ink(&rows, g.top_pad, &g);
     print(&vec![0.0; g.pw * g.ph], &typed, &g)
 }

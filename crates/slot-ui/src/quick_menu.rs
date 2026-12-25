@@ -99,6 +99,7 @@ pub enum QuickRow {
     RommSelfSigned,
     RommPair,
     RommStatus,
+    RommIssues,
     RommPairedServer,
     RommDisconnect,
     Overlay,
@@ -106,7 +107,7 @@ pub enum QuickRow {
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 92 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 93 + cfg!(feature = "nds") as usize] = [
         QuickRow::Screen,
         QuickRow::DateTime,
         QuickRow::About,
@@ -197,6 +198,7 @@ impl QuickRow {
         QuickRow::RommSelfSigned,
         QuickRow::RommPair,
         QuickRow::RommStatus,
+        QuickRow::RommIssues,
         QuickRow::RommPairedServer,
         QuickRow::RommDisconnect,
         QuickRow::Overlay,
@@ -233,13 +235,14 @@ impl QuickRow {
         QuickRow::CheckUpdates,
     ];
 
-    pub const ROMM: [QuickRow; 8] = [
+    pub const ROMM: [QuickRow; 9] = [
         QuickRow::RommProtocol,
         QuickRow::RommServer,
         QuickRow::RommPort,
         QuickRow::RommSelfSigned,
         QuickRow::RommPair,
         QuickRow::RommStatus,
+        QuickRow::RommIssues,
         QuickRow::RommPairedServer,
         QuickRow::RommDisconnect,
     ];
@@ -252,8 +255,9 @@ impl QuickRow {
         QuickRow::RommPair,
     ];
 
-    pub const ROMM_PAIRED: [QuickRow; 3] = [
+    pub const ROMM_PAIRED: [QuickRow; 4] = [
         QuickRow::RommStatus,
+        QuickRow::RommIssues,
         QuickRow::RommPairedServer,
         QuickRow::RommDisconnect,
     ];
@@ -385,6 +389,7 @@ impl QuickRow {
             | QuickRow::RommSelfSigned
             | QuickRow::RommPair
             | QuickRow::RommStatus
+            | QuickRow::RommIssues
             | QuickRow::RommPairedServer
             | QuickRow::RommDisconnect => &QuickRow::ROMM,
             QuickRow::ControlsShelf
@@ -525,6 +530,7 @@ impl QuickRow {
             QuickRow::RommSelfSigned => "Accept Self-Signed",
             QuickRow::RommPair => "Pair",
             QuickRow::RommStatus => "Status",
+            QuickRow::RommIssues => "Issues",
             QuickRow::RommDisconnect => "Disconnect",
             QuickRow::Controls => "Controls",
             QuickRow::ControlsShelf => "Shelf",
@@ -617,6 +623,7 @@ impl QuickRow {
                 | QuickRow::RommServer
                 | QuickRow::RommPort
                 | QuickRow::RommPair
+                | QuickRow::RommIssues
                 | QuickRow::RommDisconnect
         )
     }
@@ -1328,7 +1335,7 @@ pub struct QuickMenu<'a> {
     pub clock: Option<[(TexId, u32, u32); 2]>,
     pub wallpaper: Option<[(TexId, u32, u32); 2]>,
     pub networks: Option<[(TexId, u32, u32); 2]>,
-    pub romm: [Option<[(TexId, u32, u32); 2]>; 4],
+    pub romm: [Option<[(TexId, u32, u32); 2]>; 5],
     pub faces: Option<&'a QuickMenuFaces>,
     pub ground: Option<MenuGround>,
     pub palette: Option<[(TexId, u32, u32); 2]>,
@@ -1401,6 +1408,7 @@ impl QuickMenu<'_> {
                 }
                 QuickRow::RommPort => self.romm[2].map(|c| c[lit as usize]),
                 QuickRow::RommStatus => self.romm[3].map(|c| c[lit as usize]),
+                QuickRow::RommIssues => self.romm[4].map(|c| c[lit as usize]),
                 QuickRow::Palette | QuickRow::GbPalette => self.palette.map(|c| c[lit as usize]),
                 QuickRow::Overlay => self.overlay.map(|c| c[lit as usize]),
                 _ if row.binds() => self

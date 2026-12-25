@@ -32,7 +32,6 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 zip = { workspace = true }
 ureq = { workspace = true }
-tungstenite = { workspace = true }
 rustls = { workspace = true }
 webpki-roots = { workspace = true }
 crc32fast = { workspace = true }

@@ -47,17 +47,18 @@ pub fn draw_footer(
 const WIFI_GAP: f32 = 12.0;
 
 fn draw_wifi(left: f32, middle: f32, gauge: Gauge, out: &mut Vec<Draw>) {
-    let Some((tex, w, h)) = gauge.wifi else {
-        return;
-    };
-    out.push(Draw::Tex {
-        x: (left + gauge.row_w() + WIFI_GAP).round(),
-        y: (middle - h as f32 / 2.0).round(),
-        w: w as f32,
-        h: h as f32,
-        tex,
-        alpha: 1.0,
-    });
+    let mut x = left + gauge.row_w() + WIFI_GAP;
+    for (tex, w, h) in [gauge.wifi, gauge.alert].into_iter().flatten() {
+        out.push(Draw::Tex {
+            x: x.round(),
+            y: (middle - h as f32 / 2.0).round(),
+            w: w as f32,
+            h: h as f32,
+            tex,
+            alpha: 1.0,
+        });
+        x += w as f32 + WIFI_GAP;
+    }
 }
 
 pub fn draw_corners(

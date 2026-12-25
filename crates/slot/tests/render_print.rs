@@ -195,6 +195,7 @@ fn fold_line_matches_the_mockup_offset() {
             tear: -1.0,
             bow: false,
             flap: false,
+            length: 425.0,
         },
     ];
     r.c.begin_frame();
@@ -354,6 +355,7 @@ fn serrated_edge_has_no_dark_fringe() {
             tear: -1.0,
             bow: false,
             flap: false,
+            length: 425.0,
         },
     ];
     r.c.begin_frame();
@@ -397,12 +399,13 @@ fn flap_never_reaches_the_edge_of_its_bounds() {
                 tear: 400.0,
                 bow: false,
                 flap: true,
+                length: 425.0,
             },
         ];
         r.c.begin_frame();
         r.c.draw_list(&d);
         let px = r.c.read_frame();
-        let [x, y, w, h] = paper_bounds(pivot, scale, lift, fold, true);
+        let [x, y, w, h] = paper_bounds(pivot, scale, lift, fold, true, 425.0);
         let left = x.max(0.0) as usize;
         let right = ((x + w) as usize).min(W) - 1;
         let top = y.max(0.0) as usize;
@@ -514,4 +517,119 @@ fn the_printer_does_not_ride_up_with_the_slide() {
     let mut d = Vec::new();
     print_draws(&s.frame(REST_AT + 1040), &r.tex, r.canvas, &mut d);
     assert_eq!(d.len(), 1, "{d:?}");
+}
+
+fn issues(n: usize) -> Vec<slot::romm::RommIssue> {
+    let kinds = [
+        (
+            "Pokemon Mystery Dungeon Red Rescue Team",
+            "Save conflict",
+            "Another device saved first.",
+        ),
+        (
+            "Tetris",
+            "Sync skipped",
+            "The game started before its save came down from RomM.",
+        ),
+        (
+            "Server",
+            "Installs off",
+            "RomM is not taking installs from devices.",
+        ),
+    ];
+    (0..n)
+        .map(|i| {
+            let (what, why, detail) = kinds[i % kinds.len()];
+            slot::romm::RommIssue {
+                what: what.into(),
+                why: why.into(),
+                detail: detail.into(),
+            }
+        })
+        .collect()
+}
+
+fn slip(n: usize) -> PaperJob {
+    PaperJob::Lines(slot::romm::issue_slip(&issues(n), "DEC 25 2:41 PM"))
+}
+
+fn save_shot(name: &str, px: &[u8]) {
+    let Ok(dir) = std::env::var("SCRATCH_PNG_DIR") else {
+        return;
+    };
+    let file = std::fs::File::create(format!("{dir}/print-{name}.png")).unwrap();
+    let mut e = png::Encoder::new(std::io::BufWriter::new(file), OUT_W, OUT_H);
+    e.set_color(png::ColorType::Rgba);
+    e.set_depth(png::BitDepth::Eight);
+    e.write_header().unwrap().write_image_data(px).unwrap();
+}
+
+fn paper_rows(px: &[u8], x: usize) -> (usize, usize) {
+    let lit: Vec<usize> = (0..OUT_H as usize)
+        .filter(|y| at(px, W, x, *y).iter().all(|c| *c > 120))
+        .collect();
+    (*lit.first().unwrap(), *lit.last().unwrap())
+}
+
+#[test]
+fn a_short_issue_slip_keeps_the_normal_length() {
+    let art = print_art(slip(2), 1.0).unwrap();
+    assert_eq!(art.length(), 425.0);
+}
+
+#[test]
+fn a_long_issue_slip_scrolls_from_its_top_to_its_torn_foot() {
+    let Some(mut r) = rig((OUT_W, OUT_H)) else {
+        return;
+    };
+    let normal = paper_rows(&r.at(REST_AT), 449);
+    let art = print_art(slip(9), 1.0).unwrap();
+    let length = art.length();
+    assert!(length > 800.0, "{length}");
+    r.tex.set_paper(&mut r.c, &art);
+    let mut scene = PrintScene::new(0);
+    scene.set_length(length);
+    let top = r.shot(&scene.frame(REST_AT));
+    save_shot("slip-top", &top);
+    let (first, last) = paper_rows(&top, 449);
+    assert!(
+        first.abs_diff(normal.0) <= 2,
+        "top edge at {first}, not {}",
+        normal.0
+    );
+    assert_eq!(last, OUT_H as usize - 1, "the foot hangs off the screen");
+    scene.steer(REST_AT, 1.0);
+    let half = r.shot(&scene.frame(REST_AT + 500));
+    save_shot("slip-half", &half);
+    let (first, last) = paper_rows(&half, 449);
+    assert_eq!((first, last), (0, OUT_H as usize - 1));
+    let end = r.shot(&scene.frame(REST_AT + 10_000));
+    save_shot("slip-end", &end);
+    let (first, last) = paper_rows(&end, 449);
+    assert_eq!(first, 0, "the head is off the screen");
+    assert!(
+        last.abs_diff(normal.1) <= 2,
+        "foot at {last}, not {}",
+        normal.1
+    );
+    scene.steer(REST_AT + 10_000, -1.0);
+    let back = r.shot(&scene.frame(REST_AT + 30_000));
+    assert_eq!(paper_rows(&back, 449), paper_rows(&top, 449));
+}
+
+#[test]
+fn a_long_slip_tears_off_a_normal_sheet_first() {
+    let Some(mut r) = rig((OUT_W, OUT_H)) else {
+        return;
+    };
+    let art = print_art(slip(9), 1.0).unwrap();
+    r.tex.set_paper(&mut r.c, &art);
+    let mut scene = PrintScene::new(0);
+    scene.set_length(art.length());
+    let f = scene.frame(RIP_AT - 10);
+    assert_eq!(f.paper.unwrap().length, 425.0);
+    let px = r.shot(&f);
+    save_shot("slip-printing", &px);
+    let f = scene.frame(REST_AT);
+    assert_eq!(f.paper.unwrap().length, art.length());
 }

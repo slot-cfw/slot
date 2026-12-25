@@ -107,9 +107,9 @@ pub use link_art::{
     PLUG_TIP_X, PLUG_W, PORT_H, PORT_W, PORT_Y,
 };
 pub use network_menu::{
-    bars_rect, check_box_face, lock_rect, net_bars_face, net_lock_face, net_row_top, net_window,
-    pair_face, pair_text_width, wifi_face, NetFace, NetIcons, NetLine, NetworkList, PairScreen,
-    PairSlot, PAIR_QR,
+    alert_face, bars_rect, check_box_face, lock_rect, net_bars_face, net_lock_face, net_row_top,
+    net_window, pair_face, pair_text_width, wifi_face, NetFace, NetIcons, NetLine, NetworkList,
+    PairScreen, PairSlot, PAIR_QR,
 };
 pub use plate::{
     arrows_hint_coloured, arrows_hint_face, arrows_hint_width, cap_width, hint_coloured, hint_face,
@@ -133,7 +133,10 @@ pub use quick_menu::{
     QUICK_PITCH, QUICK_VISIBLE,
 };
 pub use rebuild::{headline_face, rebuild_count_face, rebuild_title_face, RebuildScreen};
-pub use receipt::{receipt_blank, receipt_blank_at, receipt_face, receipt_face_at, ReceiptText};
+pub use receipt::{
+    receipt_blank, receipt_blank_at, receipt_face, receipt_face_at, receipt_lines_at,
+    receipt_lines_window_at, receipt_wrap, ReceiptLine, ReceiptText,
+};
 pub use refusal::Refusal;
 pub use shelf::{
     box_size, foot_y, repeat_gap, rest_y, turn_about, Shelf, HEART_INK, HEART_SCALE,

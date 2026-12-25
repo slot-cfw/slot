@@ -695,6 +695,18 @@ tasks:
       - file target-device/device/examples/core_bench | grep -q aarch64
       - 'echo "built target-device/device/examples/core_bench, adb push it to /tmp/core_bench"'
 
+  libgrout:device:
+    desc: Build the aarch64 linux libgrout RomM library from the grout checkout, GROUT defaults to ../grout
+    vars:
+      GROUT: '{{.GROUT | default "../grout"}}'
+    cmds:
+      - task -d {{.GROUT}} libgrout:linux-arm64
+      - cp {{.GROUT}}/build/libgrout/linux-arm64/libgrout.so vendor/libgrout.so
+      - cp {{.GROUT}}/build/libgrout/linux-arm64/LICENSE-argosy-sigil vendor/libgrout-LICENSE-argosy-sigil
+      - git -C {{.GROUT}} rev-parse HEAD > vendor/libgrout.so.meta
+      - file vendor/libgrout.so | grep -q aarch64
+      - 'echo "built vendor/libgrout.so from grout @ $(cat vendor/libgrout.so.meta)"'
+
   dist:device:
     desc: Build the SD2 tree for an H700 device, OUT defaults to ./dist-device
     deps: [ core:device, core:gpsp, core:gambatte, fsck:exfat, build:device, web ]

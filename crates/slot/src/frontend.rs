@@ -73,7 +73,7 @@ pub struct Frontend {
     print_stage_asked: bool,
     quick_clock: QuickClock,
     quick_network: QuickClock,
-    quick_romm: [QuickClock; 4],
+    quick_romm: [QuickClock; 5],
     networks: crate::network_faces::NetworkSync,
     quick_palette: QuickPalette,
     wallpaper: WallpaperSync,
@@ -352,6 +352,26 @@ fn sync_server(
     }
 }
 
+fn sync_printout(
+    app: &mut App,
+    compositor: &mut Compositor,
+    tex: Option<crate::print_scene::PrintTextures>,
+) {
+    use crate::print_scene::PrintArtState;
+    let Some(have) = tex.filter(|_| app.printout_open()) else {
+        return;
+    };
+    app.set_printout_tex(have);
+    match app.take_printout_art() {
+        PrintArtState::Pending => {}
+        PrintArtState::Failed => app.printout_art_failed(),
+        PrintArtState::Ready(art) => {
+            have.set_paper(compositor, &art);
+            app.printout_paper_up(art.length());
+        }
+    }
+}
+
 fn sync_fetch_art(app: &mut App, compositor: &mut Compositor, st: &mut FetchSync) {
     use crate::fetch_art::FetchTex;
     use crate::fetch_faces::{FaceDone, FaceJob};
@@ -580,10 +600,9 @@ impl Frontend {
             .app_mut()
             .set_art_jobs(crate::art::jobs::art_jobs(platform.root().to_path_buf()));
         #[cfg(feature = "romm")]
-        session.app_mut().set_romm_jobs(crate::romm::romm_jobs(
-            platform.root().to_path_buf(),
-            crate::romm::http_api,
-        ));
+        session
+            .app_mut()
+            .set_romm_jobs(crate::romm::romm_jobs(platform.root().to_path_buf()));
         session.app_mut().set_wifi(wifi_worker(platform.root()));
         #[cfg(feature = "device")]
         session
@@ -832,6 +851,15 @@ impl Frontend {
             (compositor.create_texture(f.w, f.h, &f.rgba), f.w, f.h)
         });
         self.session.app_mut().set_hud_wifi_faces(hud_wifi);
+        let mut alert = |ink: [u8; 3]| {
+            let f = slot_ui::alert_face(ink);
+            (compositor.create_texture(f.w, f.h, &f.rgba), f.w, f.h)
+        };
+        let footer_alert = [alert(footer_ink(false)), alert(footer_ink(true))];
+        let hud_alert = alert(slot_ui::HUD_INK);
+        self.session
+            .app_mut()
+            .set_alert_faces(footer_alert, hud_alert);
         self.look = Some(ShelfLook {
             slot,
             ds_slot,
@@ -928,7 +956,8 @@ impl Frontend {
 
     fn step_print_stage(&mut self, compositor: &mut Compositor) {
         let app = self.session.app();
-        if !self.print_stage_asked && (matches!(app.phase(), Phase::Shelf) || app.server_open()) {
+        let printing = app.server_open() || app.printout_open();
+        if !self.print_stage_asked && (matches!(app.phase(), Phase::Shelf) || printing) {
             self.print_stage_asked = true;
             let (tx, rx) = std::sync::mpsc::channel();
             let spawned = std::thread::Builder::new()
@@ -954,6 +983,7 @@ impl Frontend {
                 });
                 if self.print_tex.is_none() {
                     self.session.app_mut().server_art_failed();
+                    self.session.app_mut().printout_art_failed();
                 }
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -1226,6 +1256,7 @@ impl Frontend {
         sync_studio(self.session.app_mut(), compositor, &mut self.studio_sync);
         self.step_print_stage(compositor);
         sync_server(self.session.app_mut(), compositor, self.print_tex);
+        sync_printout(self.session.app_mut(), compositor, self.print_tex);
         self.gift_boxes.sync(self.session.app_mut(), compositor);
         let stale = self.session.app_mut().take_stale_labels();
         if !stale.is_empty() {
@@ -2346,7 +2377,7 @@ fn sync_quick_network(app: &mut App, compositor: &mut Compositor, state: &mut Qu
     state.shown = text;
 }
 
-fn sync_quick_romm(app: &mut App, compositor: &mut Compositor, state: &mut [QuickClock; 4]) {
+fn sync_quick_romm(app: &mut App, compositor: &mut Compositor, state: &mut [QuickClock; 5]) {
     if app.quick_menu().is_none() {
         return;
     }
@@ -2354,7 +2385,7 @@ fn sync_quick_romm(app: &mut App, compositor: &mut Compositor, state: &mut [Quic
     if texts.iter().zip(state.iter()).all(|(t, s)| *t == s.shown) {
         return;
     }
-    let mut faces = [None; 4];
+    let mut faces = [None; 5];
     for ((text, slot), face) in texts
         .into_iter()
         .zip(state.iter_mut())

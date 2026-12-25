@@ -573,6 +573,112 @@ mod romm_pages {
         Some(text)
     }
 
+    fn issues() -> Vec<slot::romm::RommIssue> {
+        [
+            ("Pokemon Emerald", "Save conflict"),
+            ("Tetris", "Sync skipped"),
+            ("Server", "Installs off"),
+        ]
+        .map(|(what, why)| slot::romm::RommIssue {
+            what: what.into(),
+            why: why.into(),
+            detail: "Another device saved first.".into(),
+        })
+        .to_vec()
+    }
+
+    #[test]
+    fn romm_issues_show_a_triangle_beside_wifi() {
+        for panel in PANELS {
+            let Some((_d, mut f, mut c, _s)) = setup() else {
+                return;
+            };
+            join_home(&mut f);
+            let script = Script::default();
+            f.set_romm_jobs(Box::new(script.clone()));
+            f.app_mut().romm.device_id = Some("d1".into());
+            fit(&mut f, &mut c, panel);
+            let (calm, size) = seen(&mut f, &mut c);
+            script
+                .events
+                .lock()
+                .unwrap()
+                .push(RommEvent::Issues(issues()));
+            settle(&mut f);
+            let (alarmed, _) = seen(&mut f, &mut c);
+            shot(&alarmed, size, "issue-icon");
+            let w = size.0 as usize;
+            let changed: Vec<(usize, usize)> = (0..size.1 as usize)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .filter(|(x, y)| {
+                    let o = (y * w + x) * 4;
+                    calm[o..o + 3] != alarmed[o..o + 3]
+                })
+                .collect();
+            assert!(
+                changed.len() > 60,
+                "{panel:?}: {} px changed",
+                changed.len()
+            );
+            let x0 = changed.iter().map(|p| p.0).min().unwrap();
+            let x1 = changed.iter().map(|p| p.0).max().unwrap();
+            let y0 = changed.iter().map(|p| p.1).min().unwrap();
+            let y1 = changed.iter().map(|p| p.1).max().unwrap();
+            assert!(
+                x1 - x0 <= 20 && y1 - y0 <= 18,
+                "{panel:?}: {x0},{y0} to {x1},{y1}"
+            );
+            assert!(x0 < w / 3, "{panel:?}: not beside wifi at x {x0}");
+        }
+    }
+
+    #[test]
+    fn the_romm_issues_row_prints_a_slip() {
+        for panel in PANELS {
+            let Some((_d, mut f, mut c, _s)) = setup() else {
+                return;
+            };
+            join_home(&mut f);
+            let script = Script::default();
+            f.set_romm_jobs(Box::new(script.clone()));
+            f.app_mut().romm.device_id = Some("d1".into());
+            script
+                .events
+                .lock()
+                .unwrap()
+                .push(RommEvent::Issues(issues()));
+            settle(&mut f);
+            open_row(&mut f, QuickRow::RommIssues);
+            fit(&mut f, &mut c, panel);
+            let (menu, size) = seen(&mut f, &mut c);
+            shot(&menu, size, "issues-row");
+            press(&mut f, Btn::A);
+            assert!(f.app().printout_open());
+            for _ in 0..200 {
+                let t = f.app().now();
+                f.app_mut().tick_ms(t + 50);
+                f.compose(&mut c);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            let (px, size) = seen(&mut f, &mut c);
+            assert_eq!(size, panel);
+            shot(&px, size, "issues-slip");
+            let slip = [size.0 as f32 * 0.6, 60.0, size.0 as f32 * 0.35, 380.0];
+            assert!(
+                region_ink(&px, size, slip) > 20_000,
+                "{panel:?} has no slip"
+            );
+            press(&mut f, Btn::B);
+            for _ in 0..60 {
+                let t = f.app().now();
+                f.app_mut().tick_ms(t + 50);
+                f.compose(&mut c);
+            }
+            assert!(!f.app().printout_open());
+            assert_eq!(f.app().quick_menu(), Some(QuickRow::RommIssues));
+        }
+    }
+
     #[test]
     fn the_romm_setup_page_renders() {
         for panel in PANELS {

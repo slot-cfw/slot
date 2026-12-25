@@ -375,6 +375,7 @@ impl LinkLegend {
 
 const ROMM_HOST_SHOWN: usize = 28;
 const ROMM_POLL_MS: Millis = 30_000;
+const SYNC_HOLD_MS: Millis = 5_000;
 
 pub const LINKED_HOLD_MS: Millis = 1000;
 
@@ -713,7 +714,7 @@ pub struct App {
     quick_clock_faces: Option<[(TexId, u32, u32); 2]>,
     quick_wallpaper_faces: Option<[(TexId, u32, u32); 2]>,
     quick_network_faces: Option<[(TexId, u32, u32); 2]>,
-    quick_romm_faces: [Option<[(TexId, u32, u32); 2]>; 4],
+    quick_romm_faces: [Option<[(TexId, u32, u32); 2]>; 5],
     seated_platform: Option<Platform>,
     pub romm: crate::romm::RommConf,
     quick_palette_faces: Option<[(TexId, u32, u32); 2]>,
@@ -786,6 +787,8 @@ pub struct App {
     romm_jobs: Box<dyn RommJobs>,
     romm_poll_at: Millis,
     romm_open: bool,
+    sync_hold: Option<(std::path::PathBuf, Millis)>,
+    post_sync: Option<crate::romm::SyncAsk>,
     romm_carts: Option<Vec<Cart>>,
     romm_gifts: Vec<(Platform, String)>,
     gifts: crate::romm::Gifts,
@@ -794,6 +797,7 @@ pub struct App {
     unwrap_ink: Option<TexId>,
     romm_note: Option<String>,
     romm_online: bool,
+    romm_wifi_up: bool,
     pair_screen: PairScreen,
     pair_faces: Option<PairFaces>,
     fetch_art: Option<FetchArt>,
@@ -812,6 +816,8 @@ pub struct App {
     wifi_bars: u8,
     wifi_faces: Option<[[slot_ui::NetFace; 4]; 2]>,
     hud_wifi_faces: Option<[slot_ui::NetFace; 4]>,
+    alert_faces: Option<([slot_ui::NetFace; 2], slot_ui::NetFace)>,
+    romm_issues: Vec<crate::romm::RommIssue>,
     wifi_sampled: Millis,
     wifi_scanning: bool,
     keyboard: Option<(slot_ui::Keyboard, KeyboardFor)>,
@@ -851,6 +857,7 @@ pub struct App {
     studio_applied: bool,
     studio: Option<crate::studio::Studio>,
     server: Option<ServerSession>,
+    printout: Option<crate::print_scene::Printout>,
     server_net: ServerNet,
     print_cues: Vec<Cue>,
     rescanned: bool,
@@ -1019,6 +1026,8 @@ impl App {
             romm_jobs: no_romm_jobs(),
             romm_poll_at: 0,
             romm_open: false,
+            sync_hold: None,
+            post_sync: None,
             romm_carts: None,
             romm_gifts: Vec::new(),
             gifts: crate::romm::Gifts::default(),
@@ -1027,6 +1036,7 @@ impl App {
             unwrap_ink: None,
             romm_note: None,
             romm_online: false,
+            romm_wifi_up: false,
             pair_screen: PairScreen::Starting,
             pair_faces: None,
             fetch_art: None,
@@ -1045,6 +1055,8 @@ impl App {
             wifi_bars: 3,
             wifi_faces: None,
             hud_wifi_faces: None,
+            alert_faces: None,
+            romm_issues: Vec::new(),
             wifi_sampled: 0,
             wifi_scanning: false,
             keyboard: None,
@@ -1084,6 +1096,7 @@ impl App {
             studio_applied: false,
             studio: None,
             server: None,
+            printout: None,
             server_net: ServerNet::default(),
             print_cues: Vec::new(),
             rescanned: false,
@@ -1221,7 +1234,7 @@ impl App {
             quick_clock_faces: None,
             quick_wallpaper_faces: None,
             quick_network_faces: None,
-            quick_romm_faces: [None; 4],
+            quick_romm_faces: [None; 5],
             seated_platform: None,
             romm: crate::romm::RommConf::default(),
             quick_palette_faces: None,
@@ -2808,6 +2821,7 @@ impl App {
             | QuickRow::RommPort
             | QuickRow::RommPair
             | QuickRow::RommStatus
+            | QuickRow::RommIssues
             | QuickRow::RommPairedServer
             | QuickRow::RommDisconnect
             | QuickRow::DateTime
@@ -2898,7 +2912,7 @@ impl App {
         self.quick_network_faces = Some([dim, lit]);
     }
 
-    pub fn set_quick_romm_faces(&mut self, faces: [Option<[(TexId, u32, u32); 2]>; 4]) {
+    pub fn set_quick_romm_faces(&mut self, faces: [Option<[(TexId, u32, u32); 2]>; 5]) {
         self.quick_romm_faces = faces;
     }
 
@@ -2911,7 +2925,7 @@ impl App {
         self.restock(at, carts);
     }
 
-    pub fn romm_texts(&self) -> [String; 4] {
+    pub fn romm_texts(&self) -> [String; 5] {
         let host = self.romm.host();
         let server = match host.is_empty() {
             true => "Not Set".to_string(),
@@ -2929,7 +2943,8 @@ impl App {
         .to_string();
         let port = self.romm.port.map(|p| p.to_string()).unwrap_or_default();
         let status = self.romm_note.clone().unwrap_or("Paired".to_string());
-        [row, server, port, status]
+        let issues = self.romm_issues.len().to_string();
+        [row, server, port, status, issues]
     }
 
     pub fn resolved_bezel(&self, platform: Platform) -> BezelPick {
@@ -3347,6 +3362,9 @@ impl App {
             true => hidden.extend(QuickRow::ROMM_SETUP),
             false => hidden.extend(QuickRow::ROMM_PAIRED),
         }
+        if self.romm_issues.is_empty() {
+            hidden.push(QuickRow::RommIssues);
+        }
         if self.romm.protocol == crate::romm::Protocol::Http {
             hidden.push(QuickRow::RommSelfSigned);
         }
@@ -3436,6 +3454,22 @@ impl App {
         self.hud_wifi_faces = Some(faces);
     }
 
+    pub fn set_alert_faces(&mut self, footer: [slot_ui::NetFace; 2], hud: slot_ui::NetFace) {
+        self.alert_faces = Some((footer, hud));
+    }
+
+    fn alert_face(&self, hud: bool) -> Option<slot_ui::NetFace> {
+        let (footer, on_hud) = self.alert_faces.filter(|_| !self.romm_issues.is_empty())?;
+        Some(match hud {
+            true => on_hud,
+            false => footer[usize::from(self.light())],
+        })
+    }
+
+    pub fn romm_issues(&self) -> &[crate::romm::RommIssue] {
+        &self.romm_issues
+    }
+
     fn wifi_face(&self, faces: Option<[slot_ui::NetFace; 4]>) -> Option<slot_ui::NetFace> {
         let faces = faces.filter(|_| self.wifi_up())?;
         Some(faces[usize::from(self.wifi_bars.min(3))])
@@ -3510,12 +3544,14 @@ impl App {
             battery: self.battery,
             percent: self.battery_percent,
             wifi: self.wifi_face(self.wifi_faces.map(|f| f[usize::from(self.light())])),
+            alert: self.alert_face(false),
         }
     }
 
     fn hud_gauge(&self) -> slot_ui::Gauge {
         slot_ui::Gauge {
             wifi: self.wifi_face(self.hud_wifi_faces),
+            alert: self.alert_face(true),
             ..self.gauge()
         }
     }
@@ -4602,6 +4638,9 @@ impl App {
         if self.studio.is_some() {
             return self.studio_input(action);
         }
+        if self.printout.is_some() {
+            return self.printout_input(action);
+        }
         if self.server.is_some() {
             return self.server_input(action);
         }
@@ -5080,6 +5119,7 @@ impl App {
                 self.romm_jobs.ask(RommJob::Disconnect(self.romm.clone()));
             }
             QuickRow::RommStatus | QuickRow::RommPairedServer => {}
+            QuickRow::RommIssues => self.open_romm_issues(),
             QuickRow::Screen
             | QuickRow::ScreenGeneral
             | QuickRow::ScreenGba
@@ -5339,6 +5379,7 @@ impl App {
             | QuickRow::RommSelfSigned
             | QuickRow::RommPair
             | QuickRow::RommStatus
+            | QuickRow::RommIssues
             | QuickRow::RommPairedServer
             | QuickRow::RommDisconnect
             | QuickRow::Server => return,
@@ -5937,10 +5978,12 @@ impl App {
 
     fn timers(&mut self) {
         self.step_server();
+        self.step_printout();
         self.apps.poll();
         self.rescan_tick();
         self.take_art_events();
         self.take_romm_events();
+        self.release_sync_hold();
         self.romm_tick(self.now());
         self.take_update_events();
         self.play_hold();
@@ -6930,7 +6973,7 @@ impl App {
                 clock: None,
                 wallpaper: None,
                 networks: None,
-                romm: [None; 4],
+                romm: [None; 5],
                 faces: self.quick_menu_faces.as_ref(),
                 ground: None,
                 palette: self.quick_palette_faces,
@@ -8950,6 +8993,7 @@ impl App {
         self.refused_from = None;
         self.sunlight_manual = None;
         self.stop_romm();
+        self.hold_for_sync(&cart, platform);
         if let Some(mark) = &self.loading {
             mark.set(&cart);
             self.marked = true;
@@ -8997,7 +9041,21 @@ impl App {
         };
         self.end_link();
         self.close_game_menu();
+        if self.sync_hold.take().is_some() {
+            self.romm_jobs.ask(RommJob::CancelSync);
+        }
+        self.post_sync = self.sync_ask(
+            crate::romm::SyncPhase::Post,
+            &cart,
+            self.platform,
+            self.core,
+        );
         self.flush_eject(&cart);
+        if self.eject_write.is_none() {
+            if let Some(ask) = self.post_sync.take() {
+                self.romm_jobs.ask(RommJob::Sync(ask));
+            }
+        }
         self.pending = None;
         self.refusal = None;
         self.refused_from = None;
@@ -9072,9 +9130,13 @@ impl App {
             return;
         }
         if let Some(h) = self.eject_write.take() {
+            let post = self.post_sync.take();
             if h.join().unwrap_or(false) {
                 self.state.cart = None;
                 self.state.cart_platform = None;
+                if let Some(ask) = post {
+                    self.romm_jobs.ask(RommJob::Sync(ask));
+                }
             }
         }
     }
@@ -9102,7 +9164,7 @@ impl App {
     }
 
     pub fn keeps_screen_on(&self) -> bool {
-        matches!(self.phase, Phase::Playing { .. }) || self.server_open()
+        matches!(self.phase, Phase::Playing { .. }) || self.server_open() || self.printout_open()
     }
 
     fn doze(&mut self) {
@@ -9465,6 +9527,11 @@ impl App {
                 row: QuickRow::Romm,
             };
             self.set_update(Some(UpdateState::Notice(NetNotice::NoNetwork)));
+        }
+        let up = self.wifi_up();
+        let was = std::mem::replace(&mut self.romm_wifi_up, up);
+        if up && !was && self.romm.paired() {
+            self.romm_jobs.ask(RommJob::Refresh);
         }
     }
 
@@ -11755,9 +11822,79 @@ impl App {
     }
 
     fn server_frame(&self) -> Option<(PrintFrame, PrintTextures)> {
-        match self.shutting_down() {
-            true => None,
-            false => self.server.as_ref()?.frame(self.now()),
+        if self.shutting_down() {
+            return None;
+        }
+        match &self.server {
+            Some(server) => server.frame(self.now()),
+            None => self.printout.as_ref()?.frame(self.now()),
+        }
+    }
+
+    fn open_romm_issues(&mut self) {
+        if self.romm_issues.is_empty() {
+            return;
+        }
+        let stamp = slot_ui::date_time_text(self.wall_secs(), self.clock_24h());
+        let lines = crate::romm::issue_slip(&self.romm_issues, &stamp);
+        let job = crate::print_scene::PaperJob::Lines(lines);
+        self.printout = Some(crate::print_scene::Printout::open(job, self.paper_scale()));
+    }
+
+    fn printout_input(&mut self, action: Action) {
+        let now = self.now();
+        let Some(printout) = &mut self.printout else {
+            return;
+        };
+        match action {
+            Action::GbaDown(Btn::B) => printout.stop(now),
+            Action::GbaDown(Btn::A) => printout.skip(now),
+            Action::GbaDown(Btn::Up) => printout.steer(now, -1.0),
+            Action::GbaDown(Btn::Down) => printout.steer(now, 1.0),
+            Action::GbaUp(Btn::Up | Btn::Down) => printout.steer(now, 0.0),
+            _ => {}
+        }
+    }
+
+    fn step_printout(&mut self) {
+        let now = self.now();
+        let Some(printout) = &mut self.printout else {
+            return;
+        };
+        printout.poll(now);
+        self.print_cues.extend(printout.cues(now));
+        if printout.finished(now) {
+            self.printout = None;
+        }
+    }
+
+    pub fn printout_open(&self) -> bool {
+        self.printout.is_some()
+    }
+
+    pub fn take_printout_art(&mut self) -> PrintArtState {
+        match &mut self.printout {
+            Some(printout) => printout.take_art(),
+            None => PrintArtState::Pending,
+        }
+    }
+
+    pub fn set_printout_tex(&mut self, tex: PrintTextures) {
+        if let Some(printout) = &mut self.printout {
+            printout.set_tex(tex);
+        }
+    }
+
+    pub fn printout_paper_up(&mut self, length: f32) {
+        if let Some(printout) = &mut self.printout {
+            printout.set_paper_up(length);
+        }
+    }
+
+    pub fn printout_art_failed(&mut self) {
+        let now = self.now();
+        if let Some(printout) = &mut self.printout {
+            printout.fail(now);
         }
     }
 
@@ -12143,6 +12280,62 @@ impl App {
         }
     }
 
+    fn sync_ask(
+        &self,
+        phase: crate::romm::SyncPhase,
+        stem: &str,
+        platform: Platform,
+        core: Core,
+    ) -> Option<crate::romm::SyncAsk> {
+        if !self.romm.paired() || self.root.is_none() {
+            return None;
+        }
+        let rom = self
+            .shelves
+            .iter()
+            .flat_map(|(_, shelf)| shelf.carts.iter())
+            .find(|c| c.platform == platform && c.stem == stem)?
+            .rom
+            .clone();
+        Some(crate::romm::SyncAsk {
+            phase,
+            rom,
+            core: core.as_str().to_string(),
+        })
+    }
+
+    fn hold_for_sync(&mut self, stem: &str, platform: Platform) {
+        self.sync_hold = None;
+        if !self.wifi_up() {
+            return;
+        }
+        let Some(root) = &self.root else {
+            return;
+        };
+        let core = slot_store::core_for_platform(root, stem, platform, self.gb_core());
+        let Some(ask) = self.sync_ask(crate::romm::SyncPhase::Pre, stem, platform, core) else {
+            return;
+        };
+        self.sync_hold = Some((ask.rom.clone(), self.now() + SYNC_HOLD_MS));
+        self.romm_jobs.ask(RommJob::Sync(ask));
+    }
+
+    fn release_sync_hold(&mut self) {
+        if self
+            .sync_hold
+            .as_ref()
+            .is_some_and(|(_, until)| self.now() >= *until)
+        {
+            eprintln!("slot: romm: sync took too long, playing the card's save");
+            self.sync_hold = None;
+            self.romm_jobs.ask(RommJob::SyncTimedOut);
+        }
+    }
+
+    pub fn sync_holds(&self) -> bool {
+        self.sync_hold.is_some()
+    }
+
     fn gift_arrived(&mut self, platform: Platform, stem: &str) {
         if let Some(root) = self.root.clone() {
             self.gifts.add(&root, platform, stem);
@@ -12284,8 +12477,7 @@ impl App {
     fn take_romm_events(&mut self) {
         while let Some(event) = self.romm_jobs.take() {
             match event {
-                RommEvent::Paired { token, device_id } => {
-                    self.romm.token = Some(token);
+                RommEvent::Paired { device_id } => {
                     self.romm.device_id = Some(device_id);
                     self.romm_online = false;
                     self.save_romm();
@@ -12309,11 +12501,21 @@ impl App {
                 RommEvent::Note(note) => self.romm_note = Some(note),
                 RommEvent::NoteCleared => self.romm_note = None,
                 RommEvent::Online(up) => self.romm_online = up,
+                RommEvent::Issues(issues) => self.romm_issues = issues,
                 RommEvent::PairShow { url, code } if matches!(self.phase, Phase::RommPair) => {
                     self.pair_screen = PairScreen::Show { url, code };
                 }
                 RommEvent::PairFailed(fail) if matches!(self.phase, Phase::RommPair) => {
                     self.pair_screen = PairScreen::Failed(fail);
+                }
+                RommEvent::Synced { rom } => {
+                    if self
+                        .sync_hold
+                        .as_ref()
+                        .is_some_and(|(held, _)| *held == rom)
+                    {
+                        self.sync_hold = None;
+                    }
                 }
                 RommEvent::PairShow { .. } | RommEvent::PairFailed(_) => {}
             }

@@ -97,6 +97,12 @@ pub fn wifi_face(bars: u8, ink: [u8; 3]) -> UndoFace {
     )
 }
 
+const ALERT_PX: f32 = 16.0;
+
+pub fn alert_face(ink: [u8; 3]) -> UndoFace {
+    crate::icon::icon_face(crate::icon::Icon::Alert, ALERT_PX, ink)
+}
+
 pub fn net_lock_face(lit: bool) -> UndoFace {
     let ink = if lit { MENU_INK } else { DIM_INK };
     glyph_face(LOCK, NET_ICON_PX, &NET_GLYPHS, ink)

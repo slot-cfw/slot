@@ -125,6 +125,7 @@ fn the_gauge_stays_clear_of_the_title_on_the_left() {
             }),
             percent: Printed { face: None, w: 30 },
             wifi: None,
+            alert: None,
         },
         Some(TexId::from_raw(7)),
         Printed::default(),

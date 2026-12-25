@@ -1,0 +1,52 @@
+id = "slot"
+name = "slot"
+maintained = "community"
+
+[paths]
+card = { value = "{env.SLOT_ROOT}" }
+roms = { value = "{card}/Games" }
+bios = { value = "{card}/BIOS" }
+saves = { value = "{card}/Saves" }
+
+[rom_folders]
+style = { value = "plain" }
+multi_file_games = { value = false }
+
+[saves]
+layout = { value = "per-emulator" }
+naming = { value = "retroarch" }
+save_ext = { value = "sav" }
+
+[gamelist]
+format = "none"
+
+[platforms]
+gb = { roms = ["GB"], saves = ["GB"] }
+gbc = { roms = ["GBC"], saves = ["GBC"] }
+gba = { roms = ["GBA"], saves = ["GBA"] }
+nds = { roms = ["NDS"], saves = ["NDS"] }
+
+[devices]
+default = "generic"
+
+[states]
+root = { value = "{card}/States/{platform}/{core_folder}/{stem}" }
+slots = [
+  { pattern = "resume.state", slot = "auto" },
+  { pattern = "{slot}_{time:2006-01-02_15-04-05}.state", slot = "{slot}" },
+]
+screenshot = { value = "{state}.png" }
+auto_pushes = true
+hardcore_download = "clear"
+
+[states.cores]
+mgba = "mgba"
+gpsp = "gpsp"
+gambatte = "gambatte"
+dsperate = "dsperate"
+
+[states.default_core]
+gba = "mgba"
+gb = "mgba"
+gbc = "mgba"
+nds = "dsperate"

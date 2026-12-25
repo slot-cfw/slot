@@ -10,6 +10,7 @@ fn gauge(battery: Option<Battery>) -> Gauge {
         battery,
         percent: percent_face(),
         wifi: None,
+        alert: None,
     }
 }
 
