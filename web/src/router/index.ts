@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { HAS_BOOT_LOGO } from '@/lib/target'
 import { isAuthenticated, restoreCredentials, setUnauthorizedHandler, setConnectionErrorHandler } from '@/api/client'
 import LoginView from '@/views/LoginView.vue'
 import DashboardView from '@/views/DashboardView.vue'
@@ -15,7 +16,9 @@ const router = createRouter({
     { path: '/', name: 'login', component: LoginView },
     { path: '/dashboard/:tab?', name: 'dashboard', component: DashboardView, props: true },
     { path: '/tools/files', name: 'tools-files', component: FileManagerView },
-    { path: '/tools/boot-logo', name: 'boot-logo', component: () => import('@/views/BootLogoView.vue') },
+    ...(HAS_BOOT_LOGO
+      ? [{ path: '/tools/boot-logo', name: 'boot-logo', component: () => import('@/views/BootLogoView.vue') }]
+      : []),
     { path: '/platform/GBAV', redirect: '/platform/GBA/video' },
     { path: '/platform/:tag', name: 'platform', component: PlatformView, props: true },
     {

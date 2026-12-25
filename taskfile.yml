@@ -336,6 +336,23 @@ tasks:
       - bun install --frozen-lockfile
       - bun run build
 
+  web:android:
+    desc: Build the Server web page for the Android app, without the boot logo page, into web/dist-android
+    dir: web
+    sources:
+      - src/**/*
+      - public/**/*
+      - index.html
+      - package.json
+      - vite.config.ts
+    generates:
+      - dist-android/index.html
+    cmds:
+      - bun install --frozen-lockfile
+      - bun run type-check
+      - bun run build-only --mode android --outDir dist-android
+      - rm -f dist-android/bootlogo.bmp
+
   site:
     desc: Serve the docs site locally with live reload, ADDR defaults to localhost:8000
     vars:
@@ -536,7 +553,7 @@ tasks:
   apk:package:
     desc: Package slot for Android as an unsigned, aligned APK at target-android/apk/aligned.apk
     internal: true
-    deps: [ build:android, core:android, web ]
+    deps: [ build:android, core:android, web:android ]
     vars:
       OUT: target-android/apk
     cmds:
@@ -554,8 +571,8 @@ tasks:
         cp target-android/aarch64-linux-android/release/libslot_android.so "$out/stage/lib/arm64-v8a/"
         for so in {{.ANDROID_LIBS}}/*.so; do cp "$so" "$out/stage/lib/arm64-v8a/lib$(basename "$so")"; done
         mkdir -p "$out/stage/assets/web"
-        cp -R web/dist/. "$out/stage/assets/web/"
-        (cd web/dist && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do printf '%s  %s\n' "$(shasum -a 256 "$f" | cut -c1-16)" "$f"; done) > "$out/stage/assets/web.list"
+        cp -R web/dist-android/. "$out/stage/assets/web/"
+        (cd web/dist-android && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do printf '%s  %s\n' "$(shasum -a 256 "$f" | cut -c1-16)" "$f"; done) > "$out/stage/assets/web.list"
         (cd "$out/stage" && zip -qr ../base.apk lib assets)
         "$bt/zipalign" -P 16 -f 4 "$out/base.apk" "$out/aligned.apk"
 

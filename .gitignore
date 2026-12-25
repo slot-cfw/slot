@@ -20,6 +20,7 @@
 /target-device
 /target-android
 /dist-android
+/web/dist-android
 /target-host
 /target-verify
 /dist-device
