@@ -588,6 +588,9 @@ impl Session {
             _ => return,
         };
         if self.emu.is_none() && self.opening.is_none() {
+            if self.app.sync_holds() {
+                return;
+            }
             let (_, serial) = self.app.link_mode(&stem);
             self.spawn_core(&stem, serial);
         }
