@@ -10,8 +10,8 @@ use slot::app::{App, Phase};
 use slot::frontend::Frontend;
 use slot::romm::{RommEvent, RommJob, RommJobs, GIFTS};
 use slot::unwrap_scene::{
-    box_face, cart_rect, footer_top, rim_y, unwrap_art, unwrap_draws, UnwrapFrame, UnwrapScene,
-    UnwrapTextures,
+    box_face, cart_rect, contents_ink, contents_line, footer_top, rim_y, unwrap_art, unwrap_draws,
+    UnwrapFrame, UnwrapScene, UnwrapTextures,
 };
 use slot::wifi::{Fake, Wifi};
 use slot_gfx::{Canvas, Compositor, Draw, HeadlessSurface, TexId, OUT_H, OUT_W};
@@ -27,6 +27,7 @@ const GROUND: [u8; 3] = [0x20, 0x40, 0x20];
 struct Rig {
     c: Compositor,
     tex: UnwrapTextures,
+    ink: [TexId; 2],
     ground: TexId,
     wood: TexId,
     cart: TexId,
@@ -50,14 +51,18 @@ fn rig() -> Option<Rig> {
     let ground = c.create_texture(1, 1, &[GROUND[0], GROUND[1], GROUND[2], 255]);
     let wood = c.create_texture(OUT_W, OUT_H, default_background().unwrap());
     let cart = c.create_texture(1, 1, &[CART[0], CART[1], CART[2], 255]);
-    let mut face = |p: Platform| {
+    let inks =
+        [Platform::Gba, Platform::Gb].map(|p| contents_ink(&contents_line(p, STEM)).unwrap());
+    let ink = [inks[0].upload(&mut c), inks[1].upload(&mut c)];
+    let mut face = |p: Platform, i: usize| {
         let (w, h) = box_size(p);
-        c.create_texture(w, h, &box_face(&art, p))
+        c.create_texture(w, h, &box_face(&art, p, Some(&inks[i])))
     };
-    let face = [face(Platform::Gba), face(Platform::Gb)];
+    let face = [face(Platform::Gba, 0), face(Platform::Gb, 1)];
     Some(Rig {
         c,
         tex,
+        ink,
         ground,
         wood,
         cart,
@@ -75,8 +80,8 @@ fn near(a: [u8; 3], b: [u8; 3], by: i32) -> bool {
     (0..3).all(|i| (a[i] as i32 - b[i] as i32).abs() <= by)
 }
 
-fn purple(c: [u8; 3]) -> bool {
-    c[2] as i32 > c[1] as i32 + 15 && c[0] as i32 > c[1] as i32 && c[2] > 0x40
+fn kraft(c: [u8; 3]) -> bool {
+    c[0] as i32 - c[2] as i32 > 25 && c[0] > 0x80 && c[1] > 0x60
 }
 
 fn save(name: &str, w: u32, px: &[u8]) {
@@ -111,6 +116,7 @@ impl Rig {
         unwrap_draws(
             f,
             &self.tex,
+            Some(self.ink[(p != Platform::Gba) as usize]),
             (p, STEM),
             |[x, y, w, h], out| {
                 out.push(Draw::Tex {
@@ -181,13 +187,13 @@ fn box_sits_in_the_cart_box() {
         save(&format!("face-{p:?}"), OUT_W, &px);
         let mid = w / 2;
         assert!(
-            purple(at(&px, w, mid, foot - 4)),
+            kraft(at(&px, w, mid, foot - 4)),
             "{:?}",
             at(&px, w, mid, foot - 4)
         );
         assert_eq!(at(&px, w, mid, foot + 2), GROUND);
         let body = (146.0 * bw as f32 / 318.0) as usize;
-        assert!(purple(at(&px, w, mid - body + 4, foot - 30)));
+        assert!(kraft(at(&px, w, mid - body + 4, foot - 30)));
         assert_eq!(at(&px, w, mid - cw as usize / 2 - 2, foot - 30), GROUND);
         assert_eq!(at(&px, w, mid, foot - bh as usize - 2), GROUND);
     }
@@ -243,11 +249,13 @@ fn cart_stays_behind_the_front_wall() {
             let rim = rim_y(slot_ui::Canvas::FRAMED, p) as usize;
             let mid = w / 2;
             assert!(
-                purple(at(&px, w, mid, rim + 1)),
+                kraft(at(&px, w, mid, rim + 1)),
                 "{:?}",
                 at(&px, w, mid, rim + 1)
             );
-            for y in rim..rim + 140 {
+            let k = box_size(p).0 as f32 / 318.0;
+            let hole = rim + (5.0 * k) as usize..rim + (28.0 * k).ceil() as usize;
+            for y in (rim + 1..rim + 140).filter(|y| !hole.contains(y)) {
                 assert!(
                     !near(at(&px, w, mid, y), CART, 40),
                     "{p:?} cart on the wall at {y}"
@@ -362,7 +370,7 @@ fn a_gift_unwraps_on_the_real_shelf() {
     for _ in 0..400 {
         tick(&mut f, &mut input, Vec::new());
         f.compose(&mut c);
-        if purple(at(&c.read_frame(), w, w / 2, foot - 12)) {
+        if kraft(at(&c.read_frame(), w, w / 2, foot - 12)) {
             built = true;
             break;
         }
@@ -394,7 +402,7 @@ fn a_gift_unwraps_on_the_real_shelf() {
             let px = c.read_frame();
             save(&format!("real-{at_ms}"), OUT_W, &px);
             if at_ms == 2000 {
-                assert!(!purple(at(&px, w, w / 2, foot + 20)));
+                assert!(!kraft(at(&px, w, w / 2, foot + 20)));
             }
         }
     }

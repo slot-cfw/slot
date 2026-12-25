@@ -43,21 +43,61 @@ const BODY_H: f32 = 150.0;
 const LID_FRONT: f32 = 56.0;
 const RIM_H: f32 = 4.0;
 const RIM: [f32; 4] = [
-    0x6b as f32 / 255.0,
-    0x52 as f32 / 255.0,
-    0xb4 as f32 / 255.0,
+    0xbd as f32 / 255.0,
+    0x92 as f32 / 255.0,
+    0x63 as f32 / 255.0,
     1.0,
 ];
 const GLOW_ABOVE: f32 = 16.0;
 const BODY_RECT: [f32; 4] = [-148.0, -152.0, 296.0, 154.0];
 const INSIDE_RECT: [f32; 4] = [-148.0, -184.0, 296.0, 36.0];
 const LID_RECT: [f32; 4] = [-161.0, -106.0, 322.0, 108.0];
+const HOLE_RECT: [f32; 4] = [-38.0, -146.0, 76.0, 22.0];
+const CONTENTS_RECT: [f32; 4] = [-124.0, -88.0, 248.0, 31.0];
+const CONTENTS_SIZE: (u32, u32) = (248, 31);
+const CARDBOARD: [u8; 3] = [0xb8, 0x8e, 0x62];
+const PEN: f32 = 0.92;
+const CONTENTS: [&str; 4] = [
+    "DO NOT THROW OUT!!",
+    "OLD {} GAMES",
+    "{} STUFF - KEEP",
+    "NOT FOR GARAGE SALE",
+];
 const GLOW_SIZE: (f32, f32) = (440.0, 272.0);
 
 const BODY_PNG: &[u8] = include_bytes!("../../../assets/romm/box_body.png");
 const INSIDE_PNG: &[u8] = include_bytes!("../../../assets/romm/box_inside.png");
 const LID_PNG: &[u8] = include_bytes!("../../../assets/romm/lid.png");
 const GLOW_PNG: &[u8] = include_bytes!("../../../assets/romm/glow.png");
+const HOLE_DARK_PNG: &[u8] = include_bytes!("../../../assets/romm/hole_dark.png");
+const HOLE_LIT_PNG: &[u8] = include_bytes!("../../../assets/romm/hole_lit.png");
+
+fn console(platform: Platform) -> &'static str {
+    match platform {
+        Platform::Gba | Platform::Gbav => "GBA",
+        Platform::Gb => "GAME BOY",
+        Platform::Gbc => "GAME BOY COLOR",
+        #[cfg(feature = "nds")]
+        Platform::Nds => "DS",
+    }
+}
+
+pub fn contents_line(platform: Platform, stem: &str) -> String {
+    let pick = CONTENTS[(slot_ui::hand::fnv(stem) % CONTENTS.len() as u64) as usize];
+    pick.replace("{}", console(platform))
+}
+
+pub fn contents_ink(line: &str) -> Option<Layer> {
+    let (w, h) = CONTENTS_SIZE;
+    let written = slot_ui::hand::hand_font()?.write(line, &[], line, w, h, CARDBOARD);
+    let [r, g, b] = written.colour;
+    let rgba = written
+        .ink
+        .iter()
+        .flat_map(|c| [r, g, b, (*c as f32 * PEN) as u8])
+        .collect();
+    Some(Layer { rgba, w, h })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UnwrapScene {
@@ -240,6 +280,7 @@ fn piece(m: Aff, rect: [f32; 4], limit: f32, tex: TexId, alpha: f32) -> Option<D
 pub fn unwrap_draws(
     frame: &UnwrapFrame,
     tex: &UnwrapTextures,
+    ink: Option<TexId>,
     gift: (Platform, &str),
     cart: impl FnOnce([f32; 4], &mut Vec<Draw>),
     canvas: Canvas,
@@ -271,11 +312,29 @@ pub fn unwrap_draws(
     if shown && frame.open {
         out.extend(piece(base, INSIDE_RECT, limit, tex.inside, frame.box_alpha));
     }
+    if shown {
+        let lift = match frame.lid {
+            Some((dx, _, _)) => dx / LID_DX,
+            None if frame.open => 1.0,
+            None => 0.0,
+        };
+        out.extend(piece(base, HOLE_RECT, limit, tex.hole_lit, frame.box_alpha));
+        out.extend(piece(
+            base,
+            HOLE_RECT,
+            limit,
+            tex.hole_dark,
+            frame.box_alpha * (1.0 - lift),
+        ));
+    }
     if let Some(c) = frame.cart {
         cart(cart_rect(c, platform, canvas), out);
     }
     if shown {
         out.extend(piece(base, BODY_RECT, limit, tex.body, frame.box_alpha));
+        if let Some(ink) = ink {
+            out.extend(piece(base, CONTENTS_RECT, limit, ink, frame.box_alpha));
+        }
         let (rim, h) = (floor - BODY_H * k, RIM_H * k);
         if frame.open && rim + h <= clip {
             let [r, g, b, _] = RIM;
@@ -300,6 +359,12 @@ pub struct Layer {
     h: u32,
 }
 
+impl Layer {
+    pub fn upload(&self, c: &mut Compositor) -> TexId {
+        c.create_texture(self.w, self.h, &self.rgba)
+    }
+}
+
 fn layer(png: &[u8]) -> Option<Layer> {
     let (rgba, w, h) = slot_ui::decode_png_bytes(png)?;
     Some(Layer { rgba, w, h })
@@ -310,6 +375,8 @@ pub struct UnwrapArt {
     inside: Layer,
     lid: Layer,
     glow: Layer,
+    hole_dark: Layer,
+    hole_lit: Layer,
 }
 
 pub fn unwrap_art() -> Option<UnwrapArt> {
@@ -318,6 +385,8 @@ pub fn unwrap_art() -> Option<UnwrapArt> {
         inside: layer(INSIDE_PNG)?,
         lid: layer(LID_PNG)?,
         glow: layer(GLOW_PNG)?,
+        hole_dark: layer(HOLE_DARK_PNG)?,
+        hole_lit: layer(HOLE_LIT_PNG)?,
     })
 }
 
@@ -398,7 +467,7 @@ impl Sheet {
     }
 }
 
-pub fn box_face(art: &UnwrapArt, platform: Platform) -> Vec<u8> {
+pub fn box_face(art: &UnwrapArt, platform: Platform, ink: Option<&Layer>) -> Vec<u8> {
     let (w, h) = box_size(platform);
     let k = box_scale(platform);
     let mut sheet = Sheet {
@@ -408,7 +477,11 @@ pub fn box_face(art: &UnwrapArt, platform: Platform) -> Vec<u8> {
     };
     let base = Aff::shift(w as f32 / 2.0, h as f32).then(Aff::scale(k, k));
     let lid = lid_pose(base, (0.0, 0.0, 0.0));
+    sheet.stamp(&art.hole_dark, base, HOLE_RECT);
     sheet.stamp(&art.body, base, BODY_RECT);
+    if let Some(ink) = ink {
+        sheet.stamp(ink, base, CONTENTS_RECT);
+    }
     sheet.stamp(&art.lid, lid, LID_RECT);
     sheet.bytes()
 }
@@ -419,6 +492,8 @@ pub struct UnwrapTextures {
     inside: TexId,
     lid: TexId,
     glow: TexId,
+    hole_dark: TexId,
+    hole_lit: TexId,
 }
 
 impl UnwrapTextures {
@@ -429,23 +504,27 @@ impl UnwrapTextures {
             inside: up(&art.inside),
             lid: up(&art.lid),
             glow: up(&art.glow),
+            hole_dark: up(&art.hole_dark),
+            hole_lit: up(&art.hole_lit),
         }
     }
 }
 
+type Want = (Platform, String);
+
 enum Built {
     Art(Arc<UnwrapArt>),
-    Face(Platform, Vec<u8>),
+    Face(Want, Vec<u8>, Option<Layer>),
 }
 
 struct GiftWorker {
-    jobs: Sender<Platform>,
+    jobs: Sender<Want>,
     built: Receiver<Built>,
 }
 
 impl GiftWorker {
     fn spawn() -> GiftWorker {
-        let (jobs, inbox) = mpsc::channel::<Platform>();
+        let (jobs, inbox) = mpsc::channel::<Want>();
         let (outbox, built) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("slot-gift-art".into())
@@ -455,9 +534,10 @@ impl GiftWorker {
                     return;
                 };
                 let _ = outbox.send(Built::Art(art.clone()));
-                for platform in inbox {
-                    let face = box_face(&art, platform);
-                    let _ = outbox.send(Built::Face(platform, face));
+                for (platform, line) in inbox {
+                    let ink = contents_ink(&line);
+                    let face = box_face(&art, platform, ink.as_ref());
+                    let _ = outbox.send(Built::Face((platform, line), face, ink));
                 }
             });
         if let Err(e) = spawned {
@@ -470,8 +550,9 @@ impl GiftWorker {
 #[derive(Default)]
 pub struct GiftBoxes {
     worker: Option<GiftWorker>,
-    faces: Vec<(Platform, TexId)>,
-    asked: Vec<Platform>,
+    faces: Vec<(Want, TexId)>,
+    inks: Vec<(String, TexId)>,
+    asked: Vec<Want>,
     free: Vec<TexId>,
 }
 
@@ -479,8 +560,8 @@ impl GiftBoxes {
     fn place(&mut self, app: &mut App, c: &mut Compositor, built: Built) {
         match built {
             Built::Art(art) => app.set_unwrap_tex(UnwrapTextures::upload(c, &art)),
-            Built::Face(platform, rgba) => {
-                let (w, h) = box_size(platform);
+            Built::Face(want, rgba, ink) => {
+                let (w, h) = box_size(want.0);
                 let tex = match self.free.pop() {
                     Some(tex) => {
                         c.update_texture(tex, w, h, &rgba);
@@ -488,21 +569,29 @@ impl GiftBoxes {
                     }
                     None => c.create_texture(w, h, &rgba),
                 };
-                self.asked.retain(|p| *p != platform);
-                self.faces.push((platform, tex));
+                if let Some(ink) = ink {
+                    if !self.inks.iter().any(|(line, _)| *line == want.1) {
+                        self.inks.push((want.1.clone(), ink.upload(c)));
+                    }
+                }
+                self.asked.retain(|a| *a != want);
+                self.faces.push((want, tex));
             }
         }
     }
 
     fn shed(&mut self, app: &App) {
         let free = &mut self.free;
-        self.faces.retain(|(platform, tex)| {
+        self.faces.retain(|((platform, _), tex)| {
             let held = app.gifts_on(*platform);
             if !held {
                 free.push(*tex);
             }
             held
         });
+        let faces = &self.faces;
+        self.inks
+            .retain(|(line, _)| faces.iter().any(|((_, l), _)| l == line));
     }
 
     pub fn sync(&mut self, app: &mut App, c: &mut Compositor) {
@@ -515,17 +604,23 @@ impl GiftBoxes {
             self.place(app, c, b);
         }
         self.shed(app);
-        for (i, (platform, _)) in app.gift_wants() {
-            match self.faces.iter().find(|(p, _)| *p == platform) {
+        for (i, (platform, stem)) in app.gift_wants() {
+            let want = (platform, contents_line(platform, &stem));
+            match self.faces.iter().find(|(w, _)| *w == want) {
                 Some((_, tex)) => app.set_gift_box(i, *tex),
-                None if self.asked.contains(&platform) => {}
+                None if self.asked.contains(&want) => {}
                 None => {
                     if let Some(worker) = &self.worker {
-                        let _ = worker.jobs.send(platform);
+                        let _ = worker.jobs.send(want.clone());
                     }
-                    self.asked.push(platform);
+                    self.asked.push(want);
                 }
             }
         }
+        let ink = app.unwrapping().and_then(|(platform, stem)| {
+            let line = contents_line(platform, &stem);
+            self.inks.iter().find(|(l, _)| *l == line).map(|(_, t)| *t)
+        });
+        app.set_unwrap_ink(ink);
     }
 }

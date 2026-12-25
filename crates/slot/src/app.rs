@@ -791,6 +791,7 @@ pub struct App {
     gifts: crate::romm::Gifts,
     unwrap_scene: Option<UnwrapScene>,
     unwrap_tex: Option<UnwrapTextures>,
+    unwrap_ink: Option<TexId>,
     romm_note: Option<String>,
     romm_online: bool,
     pair_screen: PairScreen,
@@ -1023,6 +1024,7 @@ impl App {
             gifts: crate::romm::Gifts::default(),
             unwrap_scene: None,
             unwrap_tex: None,
+            unwrap_ink: None,
             romm_note: None,
             romm_online: false,
             pair_screen: PairScreen::Starting,
@@ -12178,6 +12180,7 @@ impl App {
         unwrap_draws(
             &scene.frame(self.now()),
             tex,
+            self.unwrap_ink,
             (cart.platform, stem),
             |rect, out| shelf.draw_cart_at(shelf.index, rect, out),
             canvas,
@@ -12189,6 +12192,19 @@ impl App {
 
     pub fn set_unwrap_tex(&mut self, tex: UnwrapTextures) {
         self.unwrap_tex = Some(tex);
+    }
+
+    pub fn set_unwrap_ink(&mut self, ink: Option<TexId>) {
+        self.unwrap_ink = ink;
+    }
+
+    pub fn unwrapping(&self) -> Option<(Platform, String)> {
+        let Phase::Unwrap { stem } = &self.phase else {
+            return None;
+        };
+        let shelf = self.shelf();
+        let cart = shelf.carts.get(shelf.index)?;
+        Some((cart.platform, stem.clone()))
     }
 
     pub fn has_gifts(&self) -> bool {

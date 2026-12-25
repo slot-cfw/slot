@@ -1,4 +1,6 @@
-use slot::unwrap_scene::{body_width, box_face, cart_rect, rim_y, unwrap_art, UnwrapScene};
+use slot::unwrap_scene::{
+    body_width, box_face, cart_rect, contents_ink, contents_line, rim_y, unwrap_art, UnwrapScene,
+};
 use slot_gfx::{Canvas, OUT_H};
 use slot_store::Platform;
 use slot_ui::{box_size, cart_box};
@@ -107,8 +109,51 @@ fn the_cart_lands_exactly_on_its_shelf_spot() {
 #[test]
 fn a_box_face_is_the_same_each_build() {
     let art = unwrap_art().unwrap();
-    let a = box_face(&art, Platform::Gba);
-    assert_eq!(a, box_face(&art, Platform::Gba));
+    let ink = contents_ink("DO NOT THROW OUT!!");
+    let a = box_face(&art, Platform::Gba, ink.as_ref());
+    assert_eq!(a, box_face(&art, Platform::Gba, ink.as_ref()));
     let (w, h) = box_size(Platform::Gb);
-    assert_eq!(box_face(&art, Platform::Gb).len(), (w * h * 4) as usize);
+    assert_eq!(
+        box_face(&art, Platform::Gb, None).len(),
+        (w * h * 4) as usize
+    );
+}
+
+#[test]
+fn the_contents_line_is_written_on_the_box() {
+    let art = unwrap_art().unwrap();
+    let ink = contents_ink("OLD GBA GAMES");
+    assert!(ink.is_some());
+    let blank = box_face(&art, Platform::Gba, None);
+    let written = box_face(&art, Platform::Gba, ink.as_ref());
+    let (w, h) = box_size(Platform::Gba);
+    let mut inked = 0;
+    for y in h as usize - 88..h as usize - 57 {
+        for x in 0..w as usize {
+            let o = (y * w as usize + x) * 4;
+            inked += (blank[o] as i32 - written[o] as i32 > 60) as usize;
+        }
+    }
+    assert!(inked > 300, "{inked}");
+    let outside = (0..(h as usize - 92) * w as usize * 4).filter(|o| blank[*o] != written[*o]);
+    assert_eq!(outside.count(), 0);
+}
+
+#[test]
+fn each_game_keeps_its_contents_line() {
+    let line = contents_line(Platform::Gba, "Emerald");
+    assert_eq!(line, contents_line(Platform::Gba, "Emerald"));
+    assert!(!line.contains("{}"));
+    let stems = [
+        "Emerald", "Tetris", "Zelda", "Kirby", "Metroid", "Wario", "Pinball",
+    ];
+    let lines: std::collections::HashSet<String> = stems
+        .iter()
+        .map(|s| contents_line(Platform::Gb, s))
+        .collect();
+    assert!(lines.len() > 2, "{lines:?}");
+    let named = (0..200)
+        .map(|i| contents_line(Platform::Gbc, &format!("game {i}")))
+        .find(|l| l.contains("GAME BOY COLOR"));
+    assert!(named.is_some());
 }
