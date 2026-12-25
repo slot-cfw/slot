@@ -2385,7 +2385,7 @@ fn sync_quick_palette(app: &mut App, compositor: &mut Compositor, state: &mut Qu
 
 const BUNDLED_LOGO: &[u8] = include_bytes!("../../../card/System/bootlogo.bmp");
 
-fn bundled_logo() -> (CartFace, [f32; 4]) {
+pub(crate) fn bundled_logo() -> (CartFace, [f32; 4]) {
     let Some(bmp) = crate::bootlogo::decode(BUNDLED_LOGO) else {
         let face = CartFace::default();
         return (face, [0.0, 0.0, 0.0, 1.0]);

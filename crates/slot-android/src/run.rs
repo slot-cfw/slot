@@ -267,6 +267,12 @@ fn android_main(app: AndroidApp) {
     if !gain_access(&app, &mut surface, &mut compositor, me) {
         return;
     }
+    if surface.attached() {
+        slot::splash::draw(&mut compositor, window);
+        if let Err(e) = surface.swap() {
+            eprintln!("slot: {e}");
+        }
+    }
     if let Some(dir) = access::native_lib_dir(&app) {
         eprintln!("slot: cores from {}", dir.display());
         slot::core::set_core_dir(dir);

@@ -28,7 +28,7 @@
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+            android:theme="@style/Slot">
             <meta-data android:name="android.app.lib_name" android:value="slot_android" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
