@@ -140,6 +140,42 @@ fn closing_the_lid_on_the_guide_keeps_the_spot() {
 }
 
 #[test]
+fn locking_android_on_the_guide_leaves_it_open() {
+    let (_d, mut a) = with_guide(500);
+    a.set_on_android(true);
+    a.apply(Action::Guide);
+    press(&mut a, Btn::R1);
+    let left = a.guide().unwrap().spot();
+    a.apply(Action::LidClose);
+    a.apply(Action::LidOpen);
+    assert_eq!(a.guide().unwrap().spot(), left);
+    assert!(matches!(a.phase(), Phase::Polaroids { .. }));
+}
+
+#[test]
+fn locking_android_in_the_in_game_menu_saves_and_leaves_it_open() {
+    let (d, mut a) = with_guide(200);
+    a.set_on_android(true);
+    to_row(&mut a, QuickRow::Guide);
+    a.apply(Action::LidClose);
+    assert!(
+        slot_store::StateRing::new(
+            d.path(),
+            slot_store::Platform::Gba,
+            slot_store::Core::Mgba,
+            "Emerald"
+        )
+        .read_resume()
+        .unwrap()
+        .is_some(),
+        "locking in the menu did not make the game durable"
+    );
+    a.apply(Action::LidOpen);
+    assert_eq!(a.in_game_menu(), Some(QuickRow::Guide));
+    assert!(matches!(a.phase(), Phase::Playing { .. }));
+}
+
+#[test]
 fn powering_off_on_the_guide_keeps_the_spot() {
     let (d, mut a) = with_guide(500);
     a.apply(Action::Guide);

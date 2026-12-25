@@ -382,6 +382,37 @@ fn closing_the_lid_stops_the_server() {
     assert!(!answers(port));
 }
 
+#[test]
+fn locking_android_keeps_gamebit_serving() {
+    let (_d, mut a) = on_shelf();
+    a.set_on_android(true);
+    let port = free_port();
+    a.set_server_net(net(&[port]));
+    assert!(!a.keeps_screen_on());
+    open(&mut a);
+    let before = paper(&mut a);
+    assert!(a.keeps_screen_on());
+    a.apply(Action::LidClose);
+    for _ in 0..100 {
+        let t = a.now();
+        a.tick_ms(t + 16);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    a.apply(Action::LidOpen);
+    assert!(a.server_open());
+    assert_eq!(a.server_paper(), Some(&before));
+    assert!(answers(port));
+    press(&mut a, Btn::B);
+    until(&mut a, |a| !a.server_open());
+    assert!(!a.keeps_screen_on());
+    assert!(matches!(
+        a.phase(),
+        Phase::QuickMenu {
+            row: QuickRow::Server
+        }
+    ));
+}
+
 fn power_goes_down_after_the_server(mut a: App, d: TempDir, port: u16) {
     let mut disk = slot_store::read_slot_state(d.path());
     disk.favorites = vec![Recent {

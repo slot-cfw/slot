@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use android_activity::input::{Axis, InputEvent, KeyAction};
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, WindowManagerFlags};
-use slot::app::Phase;
 use slot::frontend::Frontend;
 use slot::input::android::{consumes, takes_motion, AndroidKeys};
 use slot::pacer::Pacer;
@@ -330,7 +329,7 @@ fn android_main(app: AndroidApp) {
                 Step::Unfocus => keys.set_focused(false),
                 Step::Focus => keys.set_focused(true),
                 Step::Save => {
-                    frontend.stop();
+                    frontend.rest();
                     frontend.close_audio();
                 }
                 Step::Start => frontend.reopen_audio(),
@@ -344,10 +343,10 @@ fn android_main(app: AndroidApp) {
             }
         }
         drain_input(&app, &mut keys);
-        let playing = matches!(frontend.app().phase(), Phase::Playing { .. });
-        if playing != screen_kept {
-            screen_kept = playing;
-            match playing {
+        let keep = frontend.app().keeps_screen_on();
+        if keep != screen_kept {
+            screen_kept = keep;
+            match keep {
                 true => app.set_window_flags(
                     WindowManagerFlags::KEEP_SCREEN_ON,
                     WindowManagerFlags::empty(),

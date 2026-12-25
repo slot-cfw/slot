@@ -88,6 +88,53 @@ fn an_unknown_system_zone_keeps_the_saved_one() {
     assert_eq!(read_slot_state(d.path()).zone, before);
 }
 
+fn lock_and_unlock(a: &mut App) {
+    a.apply(Action::LidClose);
+    for _ in 0..120 {
+        a.update(1.0 / 60.0);
+    }
+    a.apply(Action::LidOpen);
+}
+
+#[test]
+fn locking_in_a_menu_comes_back_to_the_same_row() {
+    let (_d, mut a) = on_the_shelf();
+    a.apply(Action::QuickMenu);
+    press(&mut a, slot_input::Btn::Down);
+    let row = a.quick_menu();
+    assert!(row.is_some());
+    lock_and_unlock(&mut a);
+    assert_eq!(a.quick_menu(), row);
+}
+
+#[test]
+fn locking_in_the_core_picker_leaves_it_open() {
+    let (_d, mut a) = on_the_shelf();
+    a.apply(Action::GbaDown(slot_input::Btn::Start));
+    assert!(a.core_picker().is_some());
+    lock_and_unlock(&mut a);
+    assert!(a.core_picker().is_some());
+}
+
+#[test]
+fn a_game_that_seats_while_locked_waits_for_the_unlock() {
+    let (_d, mut a) = on_the_shelf();
+    a.apply(Action::Insert);
+    assert!(matches!(a.phase(), Phase::Inserting { .. }));
+    a.apply(Action::LidClose);
+    a.on_core_ready();
+    for _ in 0..120 {
+        a.update(1.0 / 60.0);
+    }
+    assert!(matches!(a.phase(), Phase::Doze { .. }), "{:?}", a.phase());
+    a.apply(Action::LidOpen);
+    assert!(
+        matches!(a.phase(), Phase::Playing { .. }),
+        "{:?}",
+        a.phase()
+    );
+}
+
 struct Volumes(
     std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
     slot_power::SimPlatform,

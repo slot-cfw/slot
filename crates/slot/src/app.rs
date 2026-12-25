@@ -800,6 +800,7 @@ pub struct App {
     wifi_boot_blocked: bool,
     wifi_probe: Option<(PathBuf, Millis)>,
     on_android: bool,
+    away: bool,
     core_stale: bool,
     studio_saving: Option<String>,
     studio_write: Option<(std::thread::JoinHandle<bool>, Box<crate::studio::Studio>)>,
@@ -1030,6 +1031,7 @@ impl App {
             wifi_boot_blocked: false,
             wifi_probe: None,
             on_android: false,
+            away: false,
             core_stale: false,
             studio_saving: None,
             studio_write: None,
@@ -5705,9 +5707,21 @@ impl App {
                 self.link_loaded = None;
             }
             self.record_cart(seated);
+            self.hold_seated_while_away();
         }
         self.step_screen(dt);
         self.step_footer(dt);
+    }
+
+    fn hold_seated_while_away(&mut self) {
+        if !self.on_android || !self.away {
+            return;
+        }
+        if let Phase::Playing { cart } = &mut self.phase {
+            let cart = Some(std::mem::take(cart));
+            self.phase = Phase::Doze { cart };
+            self.dozed_at = self.now();
+        }
     }
 
     fn step_screen(&mut self, dt: f32) {
@@ -9043,7 +9057,27 @@ impl App {
         )
     }
 
+    fn keeps_place(&self) -> bool {
+        if !self.on_android || self.link_active() || self.starting.is_some() {
+            return false;
+        }
+        match self.phase {
+            Phase::Playing { .. } => self.in_game_menu.is_some() || self.game_menu.is_some(),
+            Phase::Doze { .. } | Phase::SetClock { .. } => false,
+            _ => true,
+        }
+    }
+
+    pub fn keeps_screen_on(&self) -> bool {
+        matches!(self.phase, Phase::Playing { .. }) || self.server_open()
+    }
+
     fn doze(&mut self) {
+        self.away = true;
+        if self.keeps_place() {
+            self.save_guide_spot();
+            return self.flush_resume();
+        }
         self.cancel_fetch_art();
         self.stop_romm();
         self.abandon_server();
@@ -9086,6 +9120,7 @@ impl App {
     }
 
     fn wake(&mut self) {
+        self.away = false;
         let Phase::Doze { cart } = &mut self.phase else {
             return;
         };
