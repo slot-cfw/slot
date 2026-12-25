@@ -192,7 +192,7 @@ fn anywhere(action: Action) -> bool {
 }
 
 fn leads(b: Btn) -> bool {
-    matches!(b, Btn::Select | Btn::Start | Btn::Menu)
+    matches!(b, Btn::Select | Btn::Start | Btn::Menu | Btn::F1 | Btn::F2)
 }
 
 fn ramp_due(down: Option<Millis>, last: Option<Millis>, now: Millis) -> bool {
@@ -516,15 +516,15 @@ impl Gestures {
     }
 
     fn pair(&self, b: Btn) -> Option<(Btn, Action)> {
-        if leads(b) {
-            return None;
-        }
         self.pressed
             .iter()
             .filter(|h| **h != b && !self.busy(**h))
             .find_map(|h| {
                 self.shortcut(Some(Mod::Button(*h)), b)
-                    .or_else(|| self.shortcut(Some(Mod::Button(b)), *h))
+                    .or_else(|| match leads(b) {
+                        true => None,
+                        false => self.shortcut(Some(Mod::Button(b)), *h),
+                    })
                     .map(|action| (*h, action))
             })
     }

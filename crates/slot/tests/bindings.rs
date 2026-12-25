@@ -172,6 +172,15 @@ fn bind_save_state(presses: &[RawEvent]) -> (TempDir, Session) {
 }
 
 #[test]
+fn the_function_buttons_bind_like_any_other() {
+    let saved = |d: &TempDir| read_shortcuts(d.path()).get(Shortcut::SaveState);
+    let (d, _s) = bind_save_state(&[RawEvent::Down(Btn::F1), RawEvent::Up(Btn::F1)]);
+    assert_eq!(saved(&d), Binding::plain(Device::F1));
+    let (d, _s) = bind_save_state(&[RawEvent::Down(Btn::Select), RawEvent::Down(Btn::F2)]);
+    assert_eq!(saved(&d), Binding::with(Modifier::Select, Device::F2));
+}
+
+#[test]
 fn a_shortcut_on_a_console_button_names_it() {
     let (_d, s) = bind_save_state(&[RawEvent::Down(Btn::A), RawEvent::Up(Btn::A)]);
     assert_eq!(s.app().toast(), Some(Toast::Duplicate(QuickRow::GameA)));

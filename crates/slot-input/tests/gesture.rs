@@ -870,6 +870,33 @@ fn start_pressed_second_is_not_a_chord() {
 }
 
 #[test]
+fn a_function_button_pair_needs_the_function_button_first() {
+    let pairs = [
+        (F1, A, SaveState),
+        (F1, F2, LoadState),
+        (Start, F2, Screenshot),
+    ];
+    let game = || {
+        let mut g = gestures();
+        let mut shortcuts = today();
+        shortcuts.extend(pairs.map(|(first, button, action)| {
+            let modifier = Some(Mod::Button(first));
+            (Chord { modifier, button }, action)
+        }));
+        g.set_shortcuts(shortcuts);
+        g
+    };
+    for (first, second, action) in pairs {
+        let mut g = game();
+        g.feed(Down(first), 0);
+        assert_eq!(g.feed(Down(second), 40), vec![action]);
+        let mut g = game();
+        g.feed(Down(second), 0);
+        assert_eq!(g.feed(Down(first), 40), vec![GbaDown(first)]);
+    }
+}
+
+#[test]
 fn a_button_running_its_own_shortcut_does_not_start_a_pair() {
     let mut g = paired();
     let mut shortcuts = today();

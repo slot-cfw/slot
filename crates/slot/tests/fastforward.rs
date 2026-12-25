@@ -157,3 +157,37 @@ fn step(s: &mut Session, now: &mut Millis, ev: Option<RawEvent>) {
 fn badge(s: &Session) -> Option<Icon> {
     s.app().ff_badge()
 }
+
+#[test]
+fn fast_forward_on_f1_runs_only_while_it_is_held() {
+    let d = common::tmp_root_with_carts(&["Emerald"]);
+    write_slot_state(
+        d.path(),
+        &SlotState {
+            cart: Some("Emerald".into()),
+            clock_set: true,
+            ..Default::default()
+        },
+    )
+    .expect("write slot.state");
+    let mut keys = ShortcutKeys::default();
+    keys.set(Shortcut::FastForward, Binding::plain(Device::F1));
+    write_shortcuts(d.path(), &keys).expect("write shortcuts");
+    let mut s = Session::boot(d.path().to_path_buf());
+    let mut now: Millis = 0;
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !matches!(s.app().phase(), Phase::Playing { .. }) {
+        assert!(Instant::now() < deadline, "the cart never seated");
+        step(&mut s, &mut now, None);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    step(&mut s, &mut now, Some(RawEvent::Down(Btn::F2)));
+    assert!(badge(&s).is_none(), "an unassigned F2 did something");
+    step(&mut s, &mut now, Some(RawEvent::Up(Btn::F2)));
+    step(&mut s, &mut now, Some(RawEvent::Down(Btn::F1)));
+    assert!(badge(&s).is_some(), "no badge while F1 is held");
+    step(&mut s, &mut now, Some(RawEvent::Up(Btn::F1)));
+    assert!(badge(&s).is_none(), "the badge outlived the hold");
+}

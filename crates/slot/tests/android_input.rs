@@ -1,4 +1,4 @@
-use slot::input::android::{android_btn, consumes, takes_motion, AndroidKeys};
+use slot::input::android::{android_btn, key_btn, takes_motion, AndroidKeys};
 use slot_input::{Btn, InputSource, RawEvent};
 
 #[test]
@@ -44,12 +44,30 @@ fn repeats_are_dropped() {
 
 #[test]
 fn back_is_consumed_and_home_is_not() {
+    let consumes = |code| key_btn(code, 0).is_some();
     assert!(consumes(4));
     assert!(consumes(110));
     assert!(consumes(96));
     assert!(!consumes(3));
     assert!(!consumes(26));
     assert!(!consumes(999));
+}
+
+#[test]
+fn the_stacked_buttons_are_f1_and_f2_whatever_keycode_they_carry() {
+    for code in [0, 96, 999] {
+        assert_eq!(key_btn(code, 754), Some(Btn::F1));
+        assert_eq!(key_btn(code, 753), Some(Btn::F2));
+    }
+    assert_eq!(key_btn(96, 304), Some(Btn::A));
+    let mut keys = AndroidKeys::new();
+    keys.press(Btn::F1, true, 0);
+    keys.press(Btn::F1, true, 1);
+    keys.press(Btn::F1, false, 0);
+    assert_eq!(
+        keys.poll(0),
+        vec![RawEvent::Down(Btn::F1), RawEvent::Up(Btn::F1)]
+    );
 }
 
 #[test]
@@ -143,6 +161,6 @@ fn only_pads_steer_the_dpad() {
 fn the_volume_keys_are_slots() {
     assert_eq!(android_btn(24), Some(Btn::VolUp));
     assert_eq!(android_btn(25), Some(Btn::VolDown));
-    assert!(consumes(24));
-    assert!(consumes(25));
+    assert!(key_btn(24, 0).is_some());
+    assert!(key_btn(25, 0).is_some());
 }

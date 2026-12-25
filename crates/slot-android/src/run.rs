@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use android_activity::input::{Axis, InputEvent, KeyAction};
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, WindowManagerFlags};
 use slot::frontend::Frontend;
-use slot::input::android::{consumes, takes_motion, AndroidKeys};
+use slot::input::android::{key_btn, takes_motion, AndroidKeys};
 use slot::pacer::Pacer;
 use slot_gfx::{AndroidSurface, Compositor, Surface};
 use slot_input::{Btn, InputSource, RawEvent};
@@ -64,15 +64,15 @@ fn drain_input(app: &AndroidApp, keys: &mut AndroidKeys) {
     while events.next(|event| match event {
         InputEvent::KeyEvent(key) => {
             let code = u32::from(key.key_code()) as i32;
+            let Some(btn) = key_btn(code, key.scan_code()) else {
+                return InputStatus::Unhandled;
+            };
             match key.action() {
-                KeyAction::Down => keys.key(code, true, key.repeat_count()),
-                KeyAction::Up => keys.key(code, false, 0),
+                KeyAction::Down => keys.press(btn, true, key.repeat_count()),
+                KeyAction::Up => keys.press(btn, false, 0),
                 _ => {}
             }
-            match consumes(code) {
-                true => InputStatus::Handled,
-                false => InputStatus::Unhandled,
-            }
+            InputStatus::Handled
         }
         InputEvent::MotionEvent(motion) if takes_motion(u32::from(motion.source())) => {
             let p = motion.pointer_at_index(0);

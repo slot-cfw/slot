@@ -24,14 +24,19 @@ pub enum Device {
     R2,
     Select,
     Start,
+    F1,
+    F2,
 }
 
 impl Device {
     pub fn leads(self) -> bool {
-        matches!(self, Device::Select | Device::Start)
+        matches!(
+            self,
+            Device::Select | Device::Start | Device::F1 | Device::F2
+        )
     }
 
-    pub const ALL: [Device; 14] = [
+    pub const ALL: [Device; 16] = [
         Device::Up,
         Device::Down,
         Device::Left,
@@ -46,6 +51,8 @@ impl Device {
         Device::R2,
         Device::Select,
         Device::Start,
+        Device::F1,
+        Device::F2,
     ];
 
     pub fn key(self) -> &'static str {
@@ -64,6 +71,8 @@ impl Device {
             Device::R2 => "r2",
             Device::Select => "select",
             Device::Start => "start",
+            Device::F1 => "f1",
+            Device::F2 => "f2",
         }
     }
 
@@ -83,6 +92,8 @@ impl Device {
             Device::R2 => "R2",
             Device::Select => "SELECT",
             Device::Start => "START",
+            Device::F1 => "F1",
+            Device::F2 => "F2",
         }
     }
 
@@ -147,6 +158,12 @@ impl Binding {
             }
             (Device::Start, other) | (other, Device::Start) => {
                 Binding::with(Modifier::Button(Device::Start), other)
+            }
+            (Device::F1, other) | (other, Device::F1) => {
+                Binding::with(Modifier::Button(Device::F1), other)
+            }
+            (Device::F2, other) | (other, Device::F2) => {
+                Binding::with(Modifier::Button(Device::F2), other)
             }
             _ if (first as usize) < (second as usize) => {
                 Binding::with(Modifier::Button(first), second)

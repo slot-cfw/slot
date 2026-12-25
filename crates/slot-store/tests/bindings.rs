@@ -354,3 +354,32 @@ fn collection_rows_round_trip() {
     );
     assert_eq!(back, keys);
 }
+
+#[test]
+fn the_function_buttons_are_saved_and_read_back() {
+    let d = card();
+    let mut keys = ShortcutKeys::default();
+    keys.set(Shortcut::Guide, plain(Device::F1));
+    keys.set(Shortcut::Reset, Binding::pair(Device::F2, Device::Select));
+    write_shortcuts(d.path(), &keys).unwrap();
+    let read = read_shortcuts(d.path());
+    assert_eq!(read, keys);
+    assert_eq!(Binding::text(read.get(Shortcut::Guide)), "F1");
+    assert_eq!(Binding::text(read.get(Shortcut::Reset)), "SEL+F2");
+}
+
+#[test]
+fn a_function_button_comes_first_except_after_start_or_select() {
+    for (a, b, text) in [
+        (Device::A, Device::F1, "F1+A"),
+        (Device::Up, Device::F2, "F2+UP"),
+        (Device::R2, Device::F1, "F1+R2"),
+        (Device::F2, Device::F1, "F1+F2"),
+        (Device::F1, Device::Start, "START+F1"),
+        (Device::F2, Device::Select, "SEL+F2"),
+    ] {
+        assert_eq!(Binding::text(Binding::pair(a, b)), text);
+        assert_eq!(Binding::text(Binding::pair(b, a)), text);
+    }
+    assert!(Device::F1.leads() && Device::F2.leads());
+}

@@ -4,6 +4,8 @@ const KEYCODE_BACK: i32 = 4;
 const SOURCE_CLASS_JOYSTICK: u32 = 0x10;
 const SOURCE_GAMEPAD: u32 = 0x401;
 const PRESSED: f32 = 0.5;
+const SCAN_EQ: i32 = 753;
+const SCAN_AYA: i32 = 754;
 
 pub fn android_btn(keycode: i32) -> Option<Btn> {
     Some(match keycode {
@@ -28,8 +30,12 @@ pub fn android_btn(keycode: i32) -> Option<Btn> {
     })
 }
 
-pub fn consumes(keycode: i32) -> bool {
-    android_btn(keycode).is_some()
+pub fn key_btn(keycode: i32, scan: i32) -> Option<Btn> {
+    match scan {
+        SCAN_AYA => Some(Btn::F1),
+        SCAN_EQ => Some(Btn::F2),
+        _ => android_btn(keycode),
+    }
 }
 
 pub fn takes_motion(source: u32) -> bool {
@@ -66,9 +72,12 @@ impl AndroidKeys {
     }
 
     pub fn key(&mut self, keycode: i32, down: bool, repeat: i32) {
-        let Some(btn) = android_btn(keycode) else {
-            return;
-        };
+        if let Some(btn) = android_btn(keycode) {
+            self.press(btn, down, repeat);
+        }
+    }
+
+    pub fn press(&mut self, btn: Btn, down: bool, repeat: i32) {
         match down {
             true if repeat > 0 || self.held.contains(&btn) => {}
             true => {
