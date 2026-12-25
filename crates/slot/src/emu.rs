@@ -93,6 +93,8 @@ struct Shared {
     input: AtomicU16,
     touch: AtomicU32,
     lid: AtomicBool,
+    core_menu: AtomicBool,
+    menu_presses: AtomicU8,
     speed: AtomicU8,
     observed: AtomicU8,
     state: AtomicU8,
@@ -197,6 +199,8 @@ impl EmuHandle {
             input: AtomicU16::new(0),
             touch: AtomicU32::new(touch::pack(None)),
             lid: AtomicBool::new(false),
+            core_menu: AtomicBool::new(false),
+            menu_presses: AtomicU8::new(0),
             speed: AtomicU8::new(Speed::Paused as u8),
             observed: AtomicU8::new(Speed::Paused as u8),
             state: AtomicU8::new(CoreState::Loading as u8),
@@ -358,6 +362,14 @@ impl EmuHandle {
 
     pub fn set_lid(&self, shut: bool) {
         self.shared.lid.store(shut, Ordering::Relaxed);
+    }
+
+    pub fn press_core_menu(&self, press: u8) {
+        self.shared.menu_presses.fetch_or(press, Ordering::Relaxed);
+    }
+
+    pub fn core_menu_open(&self) -> bool {
+        self.shared.core_menu.load(Ordering::Relaxed)
     }
 
     pub fn input(&self) -> ButtonMask {
@@ -733,6 +745,7 @@ impl Worker {
             let input = ButtonMask(self.shared.input.load(Ordering::Relaxed));
             core.set_touch(touch::unpack(self.shared.touch.load(Ordering::Relaxed)));
             core.set_lid(self.shared.lid.load(Ordering::Relaxed));
+            core.press_menu(self.shared.menu_presses.swap(0, Ordering::Relaxed));
             crate::latency::emu_frame(input.0);
             let mut span = 1u32;
             let ceiling = match speed {
@@ -837,6 +850,9 @@ impl Worker {
                     }
                 }
                 let core_time = began.elapsed();
+                self.shared
+                    .core_menu
+                    .store(core.menu_open(), Ordering::Relaxed);
                 cost.measured(skipped, drawn);
                 if cable.is_some() {
                     cable_presents += 1;

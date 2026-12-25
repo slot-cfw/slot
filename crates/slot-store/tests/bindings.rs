@@ -383,3 +383,44 @@ fn a_function_button_comes_first_except_after_start_or_select() {
     }
     assert!(Device::F1.leads() && Device::F2.leads());
 }
+
+#[test]
+fn the_back_buttons_lead_a_pair_and_round_trip() {
+    let d = card();
+    let mut keys = ShortcutKeys::default();
+    keys.set(Shortcut::Guide, plain(Device::Lc));
+    keys.set(Shortcut::Reset, Binding::pair(Device::A, Device::Rc));
+    write_shortcuts(d.path(), &keys).unwrap();
+    let read = read_shortcuts(d.path());
+    assert_eq!(read, keys);
+    assert_eq!(Binding::text(read.get(Shortcut::Guide)), "LC");
+    assert_eq!(Binding::text(read.get(Shortcut::Reset)), "RC+A");
+    assert_eq!(
+        Binding::text(Binding::pair(Device::Rc, Device::Lc)),
+        "LC+RC"
+    );
+}
+
+#[test]
+fn the_pokedaisy_shortcuts_are_saved_only_where_it_is_built_in() {
+    let d = card();
+    let mut keys = ShortcutKeys::default();
+    assert_eq!(keys.get(Shortcut::PokedaisyMenu), plain(Device::X));
+    assert_eq!(keys.get(Shortcut::PokedaisyQuick), plain(Device::Y));
+    assert_eq!(keys.get(Shortcut::PokedaisyHud), None);
+    keys.set(Shortcut::PokedaisyMenu, plain(Device::Lc));
+    write_shortcuts(d.path(), &keys).unwrap();
+    let text = std::fs::read_to_string(d.path().join("Config/shortcuts.txt")).unwrap();
+    assert_eq!(
+        text.contains("pokedaisy_menu=lc"),
+        cfg!(feature = "pokedaisy")
+    );
+    assert_eq!(text.contains("pokedaisy"), cfg!(feature = "pokedaisy"));
+}
+
+#[test]
+fn every_pokedaisy_shortcut_says_whose_it_is() {
+    for s in Shortcut::POKEDAISY {
+        assert!(s.label().starts_with("PD "), "{}", s.label());
+    }
+}

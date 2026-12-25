@@ -42,6 +42,21 @@ impl Pad {
         ButtonMask(bits)
     }
 
+    pub fn core_menu_mask(&self, controls: &Controls) -> ButtonMask {
+        let bound = |b| {
+            GameButton::ALL.into_iter().any(|g| {
+                controls
+                    .game(g)
+                    .is_some_and(|x| x.modifier.is_none() && device_btn(x.button) == b)
+            })
+        };
+        let bits = [(Btn::L2, ButtonMask::L2), (Btn::R2, ButtonMask::R2)]
+            .into_iter()
+            .filter(|(b, _)| self.held.contains(b) && !bound(*b))
+            .fold(self.mask(controls).0, |bits, (_, bit)| bits | bit);
+        ButtonMask(bits)
+    }
+
     pub fn clear(&mut self) {
         self.held.clear();
         self.chorded.clear();

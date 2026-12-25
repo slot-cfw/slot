@@ -30,6 +30,9 @@ impl Table {
                     });
                 }
                 if let Some(s) = row.shortcut() {
+                    if !s.offered() {
+                        return None;
+                    }
                     let action = shortcut_action(s);
                     return shortcuts.get(s).map(|binding| Row {
                         row,
@@ -69,6 +72,7 @@ impl Table {
         self.rows
             .iter()
             .filter(|r| r.row != row && r.contexts.meets(mine.contexts))
+            .filter(|r| !gives_way(mine, r) && !gives_way(r, mine))
             .find(|r| {
                 r.binding == mine.binding
                     || (!console(mine)
@@ -88,6 +92,11 @@ fn shelf_action(a: CarouselAction) -> Action {
         CarouselAction::PreviousCollection => Action::PreviousCollection,
         CarouselAction::NextCollection => Action::NextCollection,
     }
+}
+
+fn gives_way(turbo: &Row, over: &Row) -> bool {
+    matches!(turbo.row, QuickRow::GameTurboA | QuickRow::GameTurboB)
+        && over.action.is_some_and(Action::drives_core_menu)
 }
 
 fn overlaps(pair: Binding, single: Binding) -> bool {

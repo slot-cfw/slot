@@ -29,6 +29,8 @@ impl ButtonMask {
     pub const X: u16 = 1 << 9;
     pub const L: u16 = 1 << 10;
     pub const R: u16 = 1 << 11;
+    pub const L2: u16 = 1 << 12;
+    pub const R2: u16 = 1 << 13;
 
     pub fn without_turbo(self) -> ButtonMask {
         ButtonMask(self.0 & !(Self::X | Self::Y))
@@ -54,6 +56,10 @@ pub fn mask_for(core_takes_xy: bool, mask: ButtonMask, frame: u32) -> ButtonMask
         false => mask.turbo(frame),
     }
 }
+
+pub const MENU_PRESS: u8 = 1;
+pub const QUICK_MENU_PRESS: u8 = 2;
+pub const HUD_PRESS: u8 = 4;
 
 #[derive(Copy, Clone, Debug)]
 pub struct AvInfo {
@@ -105,6 +111,10 @@ pub trait RetroCore: Send {
     fn takes_xy(&self) -> bool {
         false
     }
+    fn menu_open(&self) -> bool {
+        false
+    }
+    fn press_menu(&mut self, _presses: u8) {}
     fn video_xrgb8888(&self) -> &[u8];
     fn take_audio(&mut self) -> Vec<i16>;
     fn serialize(&mut self) -> Result<Vec<u8>, CoreError>;

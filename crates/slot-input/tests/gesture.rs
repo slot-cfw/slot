@@ -1225,3 +1225,225 @@ fn holding_menu_does_not_swallow_the_system_keys() {
         assert_eq!(g.feed(Down(key), 100), vec![want], "{key:?}");
     }
 }
+
+#[test]
+fn a_core_menu_gets_every_button_and_no_shortcut_fires() {
+    let mut g = gestures();
+    assert_eq!(g.set_core_menu(true), vec![]);
+    for b in [R2, L2, L1, R1, X, Btn::Up] {
+        assert_eq!(g.feed(Down(b), 0), vec![GbaDown(b)]);
+        assert_eq!(g.feed(Up(b), 10), vec![GbaUp(b)]);
+    }
+    for b in [R1, L1, L2, R2, Y] {
+        assert_eq!(g.feed(Down(Select), 20), vec![]);
+        assert_eq!(g.feed(Down(b), 30), vec![], "{b:?}");
+        assert_eq!(g.feed(Up(b), 40), vec![], "{b:?}");
+        assert_eq!(g.feed(Up(Select), 50), vec![]);
+    }
+    assert_eq!(g.tick(5000), vec![]);
+}
+
+#[test]
+fn a_core_menu_gets_select_alone_as_a_short_press() {
+    let mut g = gestures();
+    g.set_core_menu(true);
+    assert_eq!(g.feed(Down(Select), 0), vec![]);
+    assert_eq!(g.tick(100), vec![]);
+    assert_eq!(g.feed(Up(Select), 120), vec![GbaDown(Select)]);
+    assert_eq!(g.tick(120 + SELECT_TAP_MS - 1), vec![]);
+    assert_eq!(g.tick(120 + SELECT_TAP_MS), vec![GbaUp(Select)]);
+}
+
+#[test]
+fn brightness_and_blue_light_still_work_in_a_core_menu() {
+    let mut g = gestures();
+    g.set_core_menu(true);
+    g.feed(Down(Select), 0);
+    for (b, action) in [
+        (Btn::Up, BrightnessUp),
+        (Btn::Up, BrightnessUp),
+        (Btn::Down, BrightnessDown),
+        (Btn::Left, BlueLightDown),
+        (Btn::Right, BlueLightUp),
+    ] {
+        assert_eq!(g.feed(Down(b), 100), vec![action]);
+        assert_eq!(g.feed(Up(b), 110), vec![]);
+    }
+    assert_eq!(g.feed(Up(Select), 2000), vec![]);
+    assert_eq!(g.tick(5000), vec![]);
+    assert_eq!(g.feed(Down(Btn::Up), 6000), vec![GbaDown(Btn::Up)]);
+}
+
+#[test]
+fn a_core_menu_follows_the_players_own_brightness_keys() {
+    let mut g = menu_display();
+    g.set_core_menu(true);
+    g.feed(Down(Menu), 0);
+    assert_eq!(g.feed(Down(Btn::Up), 20), vec![BrightnessUp]);
+    assert_eq!(g.feed(Up(Btn::Up), 40), vec![]);
+    assert_eq!(g.feed(Down(R1), 45), vec![]);
+    assert_eq!(g.feed(Up(R1), 50), vec![]);
+    assert_eq!(g.feed(Up(Menu), 60), vec![]);
+
+    let mut g = gestures();
+    let plain = |button| Chord {
+        modifier: None,
+        button,
+    };
+    g.set_shortcuts(vec![
+        (plain(R2), BrightnessUp),
+        (
+            Chord {
+                modifier: Some(Mod::Button(L1)),
+                button: Btn::Up,
+            },
+            BlueLightUp,
+        ),
+    ]);
+    g.set_core_menu(true);
+    assert_eq!(g.feed(Down(R2), 0), vec![GbaDown(R2)]);
+    assert_eq!(g.feed(Down(L1), 10), vec![GbaDown(L1)]);
+    assert_eq!(g.feed(Down(Btn::Up), 20), vec![BlueLightUp]);
+    assert_eq!(g.feed(Up(Btn::Up), 30), vec![]);
+    assert_eq!(g.feed(Up(L1), 40), vec![GbaUp(L1)]);
+}
+
+#[test]
+fn a_core_menu_ends_what_slot_was_already_doing() {
+    let mut g = gestures();
+    assert_eq!(g.feed(Down(R2), 0), vec![FfStart]);
+    assert_eq!(g.set_core_menu(true), vec![FfStop]);
+    assert_eq!(g.set_core_menu(true), vec![]);
+    assert!(!g.feed(Up(R2), 10).contains(&FfStop));
+
+    let mut g = gestures();
+    g.feed(Down(R2), 0);
+    g.feed(Up(R2), 10);
+    g.feed(Down(R2), 20);
+    g.feed(Up(R2), 30);
+    assert!(g.ff_latched());
+    assert_eq!(g.set_core_menu(true), vec![FfStop]);
+    assert!(!g.ff_latched());
+
+    let mut g = gestures();
+    assert_eq!(g.feed(Down(L2), 0), vec![RewindStart]);
+    assert_eq!(g.set_core_menu(true), vec![RewindStop]);
+
+    let mut g = gestures();
+    g.feed(Down(Select), 0);
+    assert_eq!(g.set_core_menu(true), vec![]);
+    assert_eq!(g.feed(Up(Select), 10), vec![]);
+    assert_eq!(g.tick(5000), vec![]);
+}
+
+#[test]
+fn a_button_held_as_a_core_menu_closes_starts_nothing_until_pressed_again() {
+    let mut g = gestures();
+    g.set_core_menu(true);
+    g.feed(Down(R2), 0);
+    g.feed(Down(Select), 5);
+    assert_eq!(g.set_core_menu(false), vec![]);
+    assert_eq!(g.tick(10), vec![]);
+    assert_eq!(g.feed(Down(R1), 15), vec![GbaDown(R1)]);
+    assert_eq!(g.feed(Up(R2), 20), vec![GbaUp(R2)]);
+    assert_eq!(g.feed(Up(Select), 25), vec![]);
+    assert_eq!(g.feed(Down(R2), 1000), vec![FfStart]);
+}
+
+#[test]
+fn the_menu_button_still_leaves_a_core_menu() {
+    let mut g = gestures();
+    g.set_core_menu(true);
+    assert_eq!(g.feed(Down(Menu), 0), vec![]);
+    assert_eq!(g.feed(Up(Menu), 50), vec![QuickMenu]);
+    assert_eq!(g.feed(Down(Menu), 5000), vec![]);
+    assert_eq!(g.tick(5000 + MENU_HOLD_MS), vec![Eject]);
+    assert_eq!(g.feed(Up(Menu), 7000), vec![]);
+    assert_eq!(g.feed(Down(VolUp), 8000), vec![VolumeUp]);
+    g.feed(Down(Select), 9000);
+    assert_eq!(g.feed(Down(Menu), 9010), vec![]);
+    assert_eq!(g.feed(Up(Menu), 9050), vec![QuickMenu]);
+    assert_eq!(g.feed(Up(Select), 9060), vec![]);
+}
+
+fn pokedaisy_keys(menu: Chord) -> Gestures {
+    let mut g = Gestures::new();
+    let mut keys = today();
+    keys.push((
+        Chord {
+            modifier: Some(Mod::Select),
+            button: X,
+        },
+        Screenshot,
+    ));
+    keys.push((menu, CoreMenu));
+    g.set_shortcuts(keys);
+    g.set_playing(true);
+    g
+}
+
+#[test]
+fn the_core_menu_shortcut_opens_and_closes_it_and_never_reaches_the_core() {
+    for b in [X, Y, F1, Lc, Rc] {
+        let mut g = pokedaisy_keys(Chord {
+            modifier: None,
+            button: b,
+        });
+        for open in [false, true] {
+            g.set_core_menu(open);
+            assert_eq!(g.feed(Down(b), 0), vec![CoreMenu], "{b:?} {open}");
+            assert_eq!(g.feed(Up(b), 10), vec![], "{b:?} {open}");
+        }
+    }
+}
+
+#[test]
+fn a_core_menu_shortcut_can_be_a_combo() {
+    let mut g = pokedaisy_keys(Chord {
+        modifier: Some(Mod::Select),
+        button: Start,
+    });
+    for open in [false, true] {
+        g.set_core_menu(open);
+        g.feed(Down(Select), 0);
+        assert_eq!(g.feed(Down(Start), 10), vec![CoreMenu], "{open}");
+        assert_eq!(g.feed(Up(Start), 20), vec![]);
+        assert_eq!(g.feed(Up(Select), 30), vec![]);
+        assert_eq!(g.tick(500), vec![]);
+    }
+}
+
+#[test]
+fn a_menu_shortcut_on_a_button_the_menu_uses_only_opens_it() {
+    for b in [R2, L1, A, Btn::Up] {
+        let mut g = Gestures::new();
+        g.set_shortcuts(vec![(
+            Chord {
+                modifier: None,
+                button: b,
+            },
+            CoreMenu,
+        )]);
+        g.set_playing(true);
+        assert_eq!(g.feed(Down(b), 0), vec![CoreMenu]);
+        g.set_core_menu(true);
+        assert_eq!(g.feed(Up(b), 10), vec![]);
+        assert_eq!(g.feed(Down(b), 20), vec![GbaDown(b)]);
+        assert_eq!(g.feed(Up(b), 30), vec![GbaUp(b)]);
+    }
+}
+
+#[test]
+fn the_screenshot_combo_does_not_toggle_a_core_menu_on_its_button() {
+    let mut g = pokedaisy_keys(Chord {
+        modifier: None,
+        button: X,
+    });
+    g.feed(Down(Select), 0);
+    assert_eq!(g.feed(Down(X), 10), vec![Screenshot]);
+    g.feed(Up(X), 20);
+    g.feed(Up(Select), 30);
+    g.set_core_menu(true);
+    g.feed(Down(Select), 100);
+    assert_eq!(g.feed(Down(X), 110), vec![]);
+}

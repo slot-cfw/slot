@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -49,6 +50,7 @@ enum Seen {
 struct Recorder {
     inner: MockCore,
     seen: Arc<Mutex<Vec<Seen>>>,
+    menu: Arc<AtomicBool>,
 }
 
 impl RetroCore for Recorder {
@@ -70,6 +72,9 @@ impl RetroCore for Recorder {
     }
     fn takes_xy(&self) -> bool {
         true
+    }
+    fn menu_open(&self) -> bool {
+        self.menu.load(Ordering::Relaxed)
     }
     fn video_xrgb8888(&self) -> &[u8] {
         self.inner.video_xrgb8888()
@@ -99,6 +104,7 @@ fn recorder() -> (EmuHandle, Arc<Mutex<Vec<Seen>>>) {
     let emu = spawn(Box::new(Recorder {
         inner: MockCore::with_size(256, 384),
         seen: seen.clone(),
+        menu: Arc::default(),
     }));
     (emu, seen)
 }
@@ -260,4 +266,20 @@ fn a_locked_core_that_falls_behind_runs_every_frame_it_was_ticked_for() {
     assert!(emu.wait_frame(Duration::from_millis(300)));
     let ran = *frames.lock().unwrap() - before;
     assert!(ran + 1 >= ticks, "{ticks} ticks ran {ran} frames: the ones it fell behind on were dropped, and their sound with them");
+}
+
+#[test]
+fn the_emulator_says_while_a_core_has_its_menu_open() {
+    let menu = Arc::new(AtomicBool::new(false));
+    let emu = spawn(Box::new(Recorder {
+        inner: MockCore::with_size(256, 384),
+        seen: Arc::default(),
+        menu: menu.clone(),
+    }));
+    assert!(wait_for(|| emu.has_published()));
+    assert!(!emu.core_menu_open());
+    menu.store(true, Ordering::Relaxed);
+    assert!(wait_for(|| emu.core_menu_open()));
+    menu.store(false, Ordering::Relaxed);
+    assert!(wait_for(|| !emu.core_menu_open()));
 }

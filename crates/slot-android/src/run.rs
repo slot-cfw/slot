@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use android_activity::input::{Axis, InputEvent, KeyAction};
+use android_activity::input::{Axis, InputEvent, KeyAction, MotionAction};
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, WindowManagerFlags};
 use slot::frontend::Frontend;
-use slot::input::android::{key_btn, takes_motion, AndroidKeys};
+use slot::input::android::{key_btn, takes_motion, takes_touch, AndroidKeys, AndroidTouch};
 use slot::pacer::Pacer;
 use slot_gfx::{AndroidSurface, Compositor, Surface};
 use slot_input::{Btn, InputSource, RawEvent};
@@ -57,7 +57,12 @@ fn poll_steps(app: &AndroidApp, timeout: Duration) -> Vec<Step> {
     steps
 }
 
-fn drain_input(app: &AndroidApp, keys: &mut AndroidKeys) {
+fn drain_input(
+    app: &AndroidApp,
+    keys: &mut AndroidKeys,
+    touch: &mut AndroidTouch,
+    window: (u32, u32),
+) {
     let Ok(mut events) = app.input_events_iter() else {
         return;
     };
@@ -82,6 +87,17 @@ fn drain_input(app: &AndroidApp, keys: &mut AndroidKeys) {
                 p.axis_value(Axis::X),
                 p.axis_value(Axis::Y),
             );
+            InputStatus::Handled
+        }
+        InputEvent::MotionEvent(motion) if takes_touch(u32::from(motion.source())) => {
+            match motion.action() {
+                MotionAction::Down | MotionAction::Move => {
+                    let p = motion.pointer_at_index(0);
+                    touch.press((p.x(), p.y()), window);
+                }
+                MotionAction::Up | MotionAction::Cancel => touch.release(),
+                _ => {}
+            }
             InputStatus::Handled
         }
         _ => InputStatus::Unhandled,
@@ -158,7 +174,7 @@ fn gain_access(
                 _ => {}
             }
         }
-        drain_input(app, &mut keys);
+        drain_input(app, &mut keys, &mut AndroidTouch::default(), window);
         let again = keys.poll(0).contains(&RawEvent::Down(Btn::A));
         if !resumed {
             continue;
@@ -313,6 +329,7 @@ fn android_main(app: AndroidApp) {
     frontend.upload_boot_faces(&mut compositor);
     frontend.upload_bezel(&mut compositor, window);
     let mut keys = AndroidKeys::new();
+    let mut touch = AndroidTouch::default();
     frontend.drive_emulator();
     let mut pacer = Pacer::new();
     let mut screen_kept = false;
@@ -327,6 +344,7 @@ fn android_main(app: AndroidApp) {
             match step {
                 Step::Pause => {
                     keys.set_resumed(false);
+                    touch.release();
                     away = true;
                 }
                 Step::Resume => {
@@ -359,7 +377,8 @@ fn android_main(app: AndroidApp) {
                 Step::Nothing => {}
             }
         }
-        drain_input(&app, &mut keys);
+        drain_input(&app, &mut keys, &mut touch, window);
+        frontend.set_ds_touch(touch.poll());
         let keep = frontend.app().keeps_screen_on();
         if keep != screen_kept {
             screen_kept = keep;

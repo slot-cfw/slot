@@ -21,6 +21,8 @@ pub enum Btn {
     Lid,
     F1,
     F2,
+    Lc,
+    Rc,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

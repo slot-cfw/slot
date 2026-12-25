@@ -104,10 +104,13 @@ pub enum QuickRow {
     RommDisconnect,
     Overlay,
     Apps,
+    ScPokedaisyMenu,
+    ScPokedaisyQuick,
+    ScPokedaisyHud,
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 93 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 96 + cfg!(feature = "nds") as usize] = [
         QuickRow::Screen,
         QuickRow::DateTime,
         QuickRow::About,
@@ -203,6 +206,9 @@ impl QuickRow {
         QuickRow::RommDisconnect,
         QuickRow::Overlay,
         QuickRow::Apps,
+        QuickRow::ScPokedaisyMenu,
+        QuickRow::ScPokedaisyQuick,
+        QuickRow::ScPokedaisyHud,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -293,7 +299,7 @@ impl QuickRow {
         QuickRow::GameTurboB,
     ];
 
-    pub const SHORTCUTS: [QuickRow; 17] = [
+    pub const SHORTCUTS: [QuickRow; 20] = [
         QuickRow::ScSave,
         QuickRow::ScLoad,
         QuickRow::ScReset,
@@ -311,6 +317,9 @@ impl QuickRow {
         QuickRow::ScPaletteNext,
         QuickRow::ScSunlightDown,
         QuickRow::ScSunlightUp,
+        QuickRow::ScPokedaisyMenu,
+        QuickRow::ScPokedaisyQuick,
+        QuickRow::ScPokedaisyHud,
     ];
 
     pub const SCREEN: [QuickRow; 4] = [
@@ -565,7 +574,10 @@ impl QuickRow {
             | QuickRow::ScSunlightUp
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
-            | QuickRow::ScGuide => self.shortcut().map_or("", Shortcut::label),
+            | QuickRow::ScGuide
+            | QuickRow::ScPokedaisyMenu
+            | QuickRow::ScPokedaisyQuick
+            | QuickRow::ScPokedaisyHud => self.shortcut().map_or("", Shortcut::label),
             QuickRow::ShelfPrev
             | QuickRow::ShelfNext
             | QuickRow::ShelfFavorite
@@ -665,6 +677,9 @@ impl QuickRow {
             QuickRow::ScSunlightDown => Shortcut::SunlightDown,
             QuickRow::ScReset => Shortcut::Reset,
             QuickRow::ScGuide => Shortcut::Guide,
+            QuickRow::ScPokedaisyMenu => Shortcut::PokedaisyMenu,
+            QuickRow::ScPokedaisyQuick => Shortcut::PokedaisyQuick,
+            QuickRow::ScPokedaisyHud => Shortcut::PokedaisyHud,
             _ => return None,
         })
     }

@@ -417,7 +417,8 @@ fn a_card_with_turbo_off_unbinds_both_turbo_buttons_once() {
         assert!(!s.app().hidden_rows().contains(&row), "{row:?} is hidden");
         assert_eq!(s.app().clash(row), None);
     }
-    assert_eq!(s.app().clash(QuickRow::ScSave), None);
+    let own_x = cfg!(feature = "pokedaisy").then_some(QuickRow::ScPokedaisyMenu);
+    assert_eq!(s.app().clash(QuickRow::ScSave), own_x);
     let text = std::fs::read_to_string(&state_file).expect("read slot.state");
     assert!(
         !text.lines().any(|l| l.starts_with("turbo=")),

@@ -395,6 +395,7 @@ pub struct BoxArtFaces {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BottomSource {
     DsScreen,
+    Companion,
     Compositor,
     Black,
 }
@@ -693,6 +694,7 @@ pub struct App {
     vol_before: Vec<(u8, bool, Millis)>,
     snapshot: Option<Box<dyn Snapshot>>,
     core: Core,
+    companion_picture: Option<(u32, u32)>,
     colour_pending: Option<bool>,
     palette_live: bool,
     palette_pending: Option<GbColors>,
@@ -1213,6 +1215,7 @@ impl App {
             vol_before: Vec::new(),
             snapshot: None,
             core: Core::default(),
+            companion_picture: None,
             colour_pending: None,
             palette_live: false,
             palette_pending: None,
@@ -2887,6 +2890,9 @@ impl App {
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
             | QuickRow::ScGuide
+            | QuickRow::ScPokedaisyMenu
+            | QuickRow::ScPokedaisyQuick
+            | QuickRow::ScPokedaisyHud
             | QuickRow::Controls
             | QuickRow::ControlsShelf
             | QuickRow::ControlsCollections
@@ -3358,6 +3364,11 @@ impl App {
         if !cfg!(feature = "romm") {
             hidden.push(QuickRow::Romm);
         }
+        hidden.extend(
+            QuickRow::SHORTCUTS
+                .into_iter()
+                .filter(|r| r.shortcut().is_some_and(|s| !s.offered())),
+        );
         match self.romm.paired() {
             true => hidden.extend(QuickRow::ROMM_SETUP),
             false => hidden.extend(QuickRow::ROMM_PAIRED),
@@ -3719,6 +3730,12 @@ impl App {
     }
 
     pub fn game_layout(&self) -> GameLayout {
+        if self.own_picture() {
+            let size = self
+                .companion_picture
+                .unwrap_or((self.panel.0 / 4, self.panel.1 / 4));
+            return slot_gfx::game_layout(self.panel, size, Sizing::Integer);
+        }
         let (sizing, source) = self.picture();
         self.layout_of(self.playing_platform(), sizing, source)
     }
@@ -4298,6 +4315,9 @@ impl App {
     }
 
     pub fn screen_shader(&self) -> Shader {
+        if self.own_picture() {
+            return Shader::Off;
+        }
         match self.playing_platform() {
             Platform::Gba | Platform::Gbav => Shader::Lcd3x,
             #[cfg(feature = "nds")]
@@ -5200,7 +5220,10 @@ impl App {
             | QuickRow::ScSunlightUp
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
-            | QuickRow::ScGuide => {}
+            | QuickRow::ScGuide
+            | QuickRow::ScPokedaisyMenu
+            | QuickRow::ScPokedaisyQuick
+            | QuickRow::ScPokedaisyHud => {}
         }
     }
 
@@ -5361,6 +5384,9 @@ impl App {
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
             | QuickRow::ScGuide
+            | QuickRow::ScPokedaisyMenu
+            | QuickRow::ScPokedaisyQuick
+            | QuickRow::ScPokedaisyHud
             | QuickRow::Controls
             | QuickRow::ControlsShelf
             | QuickRow::ControlsCollections
@@ -6577,9 +6603,42 @@ impl App {
             return BottomSource::DsScreen;
         }
         if matches!(self.phase, Phase::Playing { .. }) && !self.ds_seated() {
-            return BottomSource::Black;
+            return match self.companion_seated() {
+                true => BottomSource::Companion,
+                false => BottomSource::Black,
+            };
         }
         BottomSource::Compositor
+    }
+
+    pub fn companion_seated(&self) -> bool {
+        self.two_panels && self.pokedaisy_seated()
+    }
+
+    pub fn own_picture(&self) -> bool {
+        self.pokedaisy_seated()
+            && (self.two_panels
+                || self
+                    .companion_picture
+                    .is_some_and(|size| size != (slot_gfx::SRC_W, slot_gfx::SRC_H)))
+    }
+
+    pub fn pokedaisy_seated(&self) -> bool {
+        #[cfg(feature = "pokedaisy")]
+        {
+            self.core == Core::Pokedaisy
+                && self
+                    .seated_cart()
+                    .is_some_and(|c| c.platform == Platform::Gba)
+        }
+        #[cfg(not(feature = "pokedaisy"))]
+        {
+            false
+        }
+    }
+
+    pub fn set_companion_picture(&mut self, size: Option<(u32, u32)>) {
+        self.companion_picture = size;
     }
 
     fn ds_seated(&self) -> bool {
@@ -7031,7 +7090,7 @@ impl App {
     }
 
     pub fn placeholder_bezel(&self) -> Option<[f32; 4]> {
-        self.table_panel().then_some(PLACEHOLDER_BEZEL)
+        (self.table_panel() && !self.own_picture()).then_some(PLACEHOLDER_BEZEL)
     }
 
     fn table_panel(&self) -> bool {
@@ -9281,7 +9340,12 @@ impl App {
         let seat =
             slot_store::core_for_platform(&root, &cart.stem, cart.platform, self.state.gb_core);
         let now = self.now();
-        let mut picker = CorePicker::open(Core::pair(cart.platform), seat, now);
+        let code = match cart.platform {
+            Platform::Gba => slot_store::header_code(&cart.rom).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let pair = Core::pair_for(cart.platform, &code, seat);
+        let mut picker = CorePicker::open(pair, seat, now);
         if self.core_faces_ready() {
             picker.start(now);
         }

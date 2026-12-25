@@ -1,4 +1,6 @@
-use slot::input::android::{android_btn, key_btn, takes_motion, AndroidKeys};
+use slot::input::android::{
+    android_btn, key_btn, takes_motion, takes_touch, AndroidKeys, AndroidTouch,
+};
 use slot_input::{Btn, InputSource, RawEvent};
 
 #[test]
@@ -163,4 +165,46 @@ fn the_volume_keys_are_slots() {
     assert_eq!(android_btn(25), Some(Btn::VolDown));
     assert!(key_btn(24, 0).is_some());
     assert!(key_btn(25, 0).is_some());
+}
+
+#[test]
+fn only_a_finger_on_the_glass_is_a_touch() {
+    assert!(takes_touch(0x0000_1002));
+    assert!(!takes_touch(0x0100_0010));
+    assert!(!takes_touch(0x0000_0401));
+    assert!(!takes_touch(0x0000_2002));
+}
+
+#[test]
+fn a_touch_spans_the_panel_and_ends_on_release() {
+    let panel = (960, 640);
+    let mut touch = AndroidTouch::default();
+    assert_eq!(touch.poll(), None);
+    touch.press((0.0, 0.0), panel);
+    assert_eq!(touch.poll(), Some((0, 0)));
+    touch.press((480.0, 320.0), panel);
+    assert_eq!(touch.poll(), Some((128, 96)));
+    touch.press((960.0, 640.0), panel);
+    assert_eq!(touch.poll(), Some((255, 191)));
+    assert_eq!(touch.poll(), Some((255, 191)));
+    touch.release();
+    touch.poll();
+    assert_eq!(touch.poll(), None);
+}
+
+#[test]
+fn a_tap_shorter_than_a_frame_still_lands() {
+    let mut touch = AndroidTouch::default();
+    touch.press((480.0, 320.0), (960, 640));
+    touch.release();
+    assert_eq!(touch.poll(), Some((128, 96)));
+    assert_eq!(touch.poll(), None);
+}
+
+#[test]
+fn the_back_buttons_are_lc_and_rc_whatever_keycode_they_carry() {
+    for code in [0, 96, 999] {
+        assert_eq!(key_btn(code, 751), Some(Btn::Lc));
+        assert_eq!(key_btn(code, 752), Some(Btn::Rc));
+    }
 }

@@ -3,7 +3,10 @@ use slot_input::{Btn, InputSource, Millis, RawEvent};
 const KEYCODE_BACK: i32 = 4;
 const SOURCE_CLASS_JOYSTICK: u32 = 0x10;
 const SOURCE_GAMEPAD: u32 = 0x401;
+const SOURCE_TOUCHSCREEN: u32 = 0x1002;
 const PRESSED: f32 = 0.5;
+const SCAN_LC: i32 = 751;
+const SCAN_RC: i32 = 752;
 const SCAN_EQ: i32 = 753;
 const SCAN_AYA: i32 = 754;
 
@@ -34,12 +37,49 @@ pub fn key_btn(keycode: i32, scan: i32) -> Option<Btn> {
     match scan {
         SCAN_AYA => Some(Btn::F1),
         SCAN_EQ => Some(Btn::F2),
+        SCAN_LC => Some(Btn::Lc),
+        SCAN_RC => Some(Btn::Rc),
         _ => android_btn(keycode),
     }
 }
 
 pub fn takes_motion(source: u32) -> bool {
     source & SOURCE_CLASS_JOYSTICK != 0 || source & SOURCE_GAMEPAD == SOURCE_GAMEPAD
+}
+
+pub fn takes_touch(source: u32) -> bool {
+    source & SOURCE_TOUCHSCREEN == SOURCE_TOUCHSCREEN
+}
+
+#[derive(Default)]
+pub struct AndroidTouch {
+    down: bool,
+    at: Option<(u8, u8)>,
+}
+
+impl AndroidTouch {
+    pub fn press(&mut self, (x, y): (f32, f32), window: (u32, u32)) {
+        let cell = |v: f32, size: u32, cells: f32| {
+            (v / size.max(1) as f32 * cells).clamp(0.0, cells - 1.0) as u8
+        };
+        self.down = true;
+        self.at = Some((
+            cell(x, window.0, slot_gfx::DS_SCREEN_W as f32),
+            cell(y, window.1, slot_gfx::DS_SCREEN_H as f32),
+        ));
+    }
+
+    pub fn release(&mut self) {
+        self.down = false;
+    }
+
+    pub fn poll(&mut self) -> Option<(u8, u8)> {
+        let at = self.at;
+        if !self.down {
+            self.at = None;
+        }
+        at
+    }
 }
 
 pub struct AndroidKeys {

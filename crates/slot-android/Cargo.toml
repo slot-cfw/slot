@@ -10,6 +10,9 @@ publish = false
 name = "slot_android"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+pokedaisy = ["slot/pokedaisy"]
+
 [target.'cfg(target_os = "android")'.dependencies]
 slot = { path = "../slot", default-features = false, features = ["android"] }
 slot-gfx = { path = "../slot-gfx", default-features = false }

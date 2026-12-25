@@ -152,6 +152,10 @@ pub fn run() {
                 pass.draw_fps(shown, surface.window_size());
             }
         }
+        if let (Some(pass), Some(view)) = (ds.as_mut(), frontend.companion()) {
+            pass.set_grade(compositor.grade());
+            pass.upload_companion(view.w, view.h, view.px);
+        }
         let swap = Instant::now();
         let work = swap - began;
         if let Err(e) = surface.swap() {
@@ -169,6 +173,11 @@ pub fn run() {
                     draw_menu_below(&mut *surface, &mut frontend, &mut compositor, window)
                 }
                 BottomSource::DsScreen => draw_bottom(&mut *surface, pass, power),
+                BottomSource::Companion => draw_companion(
+                    &mut *surface,
+                    pass,
+                    frontend.companion().map(|_| frontend.screen_power()),
+                ),
                 BottomSource::Black if bottom_blank => Ok(()),
                 BottomSource::Black => draw_bottom(&mut *surface, pass, None),
             };
@@ -337,6 +346,22 @@ fn draw_bottom(
     let panel = surface.window_size();
     match power {
         Some(t) => pass.draw_screen_powered(DsScreen::Bottom, panel, t),
+        None => pass.clear(panel),
+    }
+    let swapped = surface.swap();
+    surface.select_panel(0)?;
+    swapped
+}
+
+fn draw_companion(
+    surface: &mut dyn Surface,
+    pass: &DsPass,
+    power: Option<f32>,
+) -> Result<(), slot_gfx::GfxError> {
+    surface.select_panel(1)?;
+    let panel = surface.window_size();
+    match power {
+        Some(t) => pass.draw_companion(panel, t),
         None => pass.clear(panel),
     }
     let swapped = surface.swap();

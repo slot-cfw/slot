@@ -26,17 +26,19 @@ pub enum Device {
     Start,
     F1,
     F2,
+    Lc,
+    Rc,
 }
 
 impl Device {
     pub fn leads(self) -> bool {
         matches!(
             self,
-            Device::Select | Device::Start | Device::F1 | Device::F2
+            Device::Select | Device::Start | Device::F1 | Device::F2 | Device::Lc | Device::Rc
         )
     }
 
-    pub const ALL: [Device; 16] = [
+    pub const ALL: [Device; 18] = [
         Device::Up,
         Device::Down,
         Device::Left,
@@ -53,6 +55,8 @@ impl Device {
         Device::Start,
         Device::F1,
         Device::F2,
+        Device::Lc,
+        Device::Rc,
     ];
 
     pub fn key(self) -> &'static str {
@@ -73,6 +77,8 @@ impl Device {
             Device::Start => "start",
             Device::F1 => "f1",
             Device::F2 => "f2",
+            Device::Lc => "lc",
+            Device::Rc => "rc",
         }
     }
 
@@ -94,6 +100,8 @@ impl Device {
             Device::Start => "START",
             Device::F1 => "F1",
             Device::F2 => "F2",
+            Device::Lc => "LC",
+            Device::Rc => "RC",
         }
     }
 
@@ -164,6 +172,12 @@ impl Binding {
             }
             (Device::F2, other) | (other, Device::F2) => {
                 Binding::with(Modifier::Button(Device::F2), other)
+            }
+            (Device::Lc, other) | (other, Device::Lc) => {
+                Binding::with(Modifier::Button(Device::Lc), other)
+            }
+            (Device::Rc, other) | (other, Device::Rc) => {
+                Binding::with(Modifier::Button(Device::Rc), other)
             }
             _ if (first as usize) < (second as usize) => {
                 Binding::with(Modifier::Button(first), second)
@@ -345,10 +359,13 @@ pub enum Shortcut {
     SunlightDown,
     Reset,
     Guide,
+    PokedaisyMenu,
+    PokedaisyQuick,
+    PokedaisyHud,
 }
 
 impl Shortcut {
-    pub const ALL: [Shortcut; 17] = [
+    pub const ALL: [Shortcut; 20] = [
         Shortcut::SaveState,
         Shortcut::LoadState,
         Shortcut::Screenshot,
@@ -366,7 +383,20 @@ impl Shortcut {
         Shortcut::SunlightDown,
         Shortcut::Reset,
         Shortcut::Guide,
+        Shortcut::PokedaisyMenu,
+        Shortcut::PokedaisyQuick,
+        Shortcut::PokedaisyHud,
     ];
+
+    pub const POKEDAISY: [Shortcut; 3] = [
+        Shortcut::PokedaisyMenu,
+        Shortcut::PokedaisyQuick,
+        Shortcut::PokedaisyHud,
+    ];
+
+    pub fn offered(self) -> bool {
+        cfg!(feature = "pokedaisy") || !Shortcut::POKEDAISY.contains(&self)
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -387,6 +417,9 @@ impl Shortcut {
             Shortcut::SunlightDown => "Sunlight Down",
             Shortcut::Reset => "Reset Game",
             Shortcut::Guide => "Guide",
+            Shortcut::PokedaisyMenu => "PD Menu",
+            Shortcut::PokedaisyQuick => "PD Quick Menu",
+            Shortcut::PokedaisyHud => "PD HUD Cursor",
         }
     }
 
@@ -409,6 +442,9 @@ impl Shortcut {
             Shortcut::SunlightDown => "sunlight_down",
             Shortcut::Reset => "reset",
             Shortcut::Guide => "guide",
+            Shortcut::PokedaisyMenu => "pokedaisy_menu",
+            Shortcut::PokedaisyQuick => "pokedaisy_quick_menu",
+            Shortcut::PokedaisyHud => "pokedaisy_hud_cursor",
         }
     }
 
@@ -428,9 +464,13 @@ impl Shortcut {
             Shortcut::FastForward => Binding::plain(Device::R2),
             Shortcut::FastForwardToggle => None,
             Shortcut::Rewind => Binding::plain(Device::L2),
-            Shortcut::SunlightUp | Shortcut::SunlightDown | Shortcut::Reset | Shortcut::Guide => {
-                None
-            }
+            Shortcut::PokedaisyMenu => Binding::plain(Device::X),
+            Shortcut::PokedaisyQuick => Binding::plain(Device::Y),
+            Shortcut::SunlightUp
+            | Shortcut::SunlightDown
+            | Shortcut::Reset
+            | Shortcut::Guide
+            | Shortcut::PokedaisyHud => None,
         }
     }
 
@@ -464,7 +504,7 @@ impl Controls {
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct ShortcutKeys {
-    keys: [Option<Binding>; 17],
+    keys: [Option<Binding>; 20],
 }
 
 impl Default for ShortcutKeys {
@@ -535,7 +575,8 @@ pub fn read_shortcuts(root: &Path) -> ShortcutKeys {
 }
 
 pub fn write_shortcuts(root: &Path, keys: &ShortcutKeys) -> std::io::Result<()> {
-    write_bindings(root, SHORTCUTS_FILE, &Shortcut::ALL, Shortcut::key, |s| {
+    let offered: Vec<Shortcut> = Shortcut::ALL.into_iter().filter(|s| s.offered()).collect();
+    write_bindings(root, SHORTCUTS_FILE, &offered, Shortcut::key, |s| {
         keys.get(s)
     })
 }

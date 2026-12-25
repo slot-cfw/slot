@@ -18,12 +18,51 @@ pub const GET_SAVE_DIRECTORY: c_uint = 31;
 pub const SET_AUDIO_BUFFER_STATUS_CALLBACK: c_uint = 62;
 pub const SET_NETPACKET_INTERFACE: c_uint = 78;
 
+pub const COMPANION_DUAL_SCREEN: c_uint = 0x20022;
+pub const COMPANION_SECOND_SCREEN: c_uint = 0x20023;
+pub const COMPANION_MENU_OPEN: c_uint = 0x20F00;
+pub const COMPANION_MENU_PRESS: c_uint = 0x20F01;
+
+#[repr(C)]
+pub struct DualScreen {
+    pub has_dual: c_int,
+    pub enabled: c_int,
+    pub screen_w: c_int,
+    pub screen_h: c_int,
+    pub ptr_x: c_int,
+    pub ptr_y: c_int,
+    pub ptr_down: c_int,
+    pub ptr_inside: c_int,
+    pub ptr_wheel: c_int,
+    pub toggle_companion: c_int,
+    pub single_screen: c_int,
+    pub swap_screens: c_int,
+    pub set_single: c_int,
+    pub set_swap: c_int,
+}
+
+#[repr(C)]
+pub struct SecondScreen {
+    pub pixels: *const u32,
+    pub w: c_int,
+    pub h: c_int,
+    pub active: c_int,
+    pub mode: c_int,
+    pub companion_focused: c_int,
+    pub touch_stretch: c_int,
+    pub show_comp_btn: c_int,
+}
+
 pub const RUMBLE_STRONG: c_uint = 0;
 pub const RUMBLE_WEAK: c_uint = 1;
 
 pub const PIXEL_FORMAT_XRGB8888: c_uint = 1;
 pub const PIXEL_FORMAT_RGB565: c_uint = 2;
 pub const DEVICE_JOYPAD: c_uint = 1;
+pub const DEVICE_POINTER: c_uint = 6;
+pub const POINTER_X: c_uint = 0;
+pub const POINTER_Y: c_uint = 1;
+pub const POINTER_PRESSED: c_uint = 2;
 pub const MEMORY_SAVE_RAM: c_uint = 0;
 pub const MEMORY_RTC: c_uint = 1;
 pub const JOYPAD_MASK: c_uint = 256;

@@ -18,7 +18,22 @@ pub fn set_core_dir(dir: PathBuf) {
 pub const SUNLIGHT_OPTION: &str = "mgba_solar_sensor_level";
 const SUNLIGHT_NOON: i64 = 8;
 
+#[cfg(feature = "pokedaisy")]
+const POKEDAISY_PANEL: &str = match cfg!(feature = "nds") {
+    true => "1024x768",
+    false => "960x640",
+};
+#[cfg(feature = "pokedaisy")]
+const POKEDAISY_SECOND_SCREEN: Option<(u32, u32)> = match cfg!(feature = "nds") {
+    true => Some((1024, 768)),
+    false => None,
+};
+
 pub fn dylib_name(core: Core) -> String {
+    #[cfg(feature = "pokedaisy")]
+    if core == Core::Pokedaisy {
+        return format!("pokedaisy_gba_libretro.{}", std::env::consts::DLL_EXTENSION);
+    }
     #[cfg(feature = "nds")]
     if core == Core::Dsperate {
         return format!("slot_ds.{}", std::env::consts::DLL_EXTENSION);
@@ -142,13 +157,21 @@ fn open_named(
     paths: &[PathBuf],
 ) -> Option<Box<dyn RetroCore>> {
     let bios = root::bios_dir(root);
-    let saves = root::saves_dir(root);
+    let saves = match core {
+        #[cfg(feature = "pokedaisy")]
+        Core::Pokedaisy => root.join("Config"),
+        _ => root::saves_dir(root),
+    };
     for path in paths {
         if !path.exists() {
             continue;
         }
         match LibretroCore::open_preset(path, &bios, &saves, init_options(core)) {
             Ok(mut opened) => {
+                #[cfg(feature = "pokedaisy")]
+                if core == Core::Pokedaisy {
+                    opened.set_own_picture(POKEDAISY_SECOND_SCREEN);
+                }
                 apply_core_options(
                     &mut opened,
                     core,
@@ -201,6 +224,11 @@ pub fn colour_option(
     match which {
         #[cfg(feature = "nds")]
         Core::Dsperate => None,
+        #[cfg(feature = "pokedaisy")]
+        Core::Pokedaisy => Some((
+            "armgba_color_correction",
+            if on { "enabled" } else { "disabled" },
+        )),
         Core::Mgba => Some((
             "mgba_color_correction",
             if on && platform == Platform::Gb {
@@ -257,6 +285,8 @@ pub fn blending_off(which: Core) -> (&'static str, &'static str) {
         Core::Gambatte => ("gambatte_mix_frames", "disabled"),
         #[cfg(feature = "nds")]
         Core::Dsperate => ("dsperate_blending", "off"),
+        #[cfg(feature = "pokedaisy")]
+        Core::Pokedaisy => ("armgba_lcd_ghosting", "disabled"),
     }
 }
 
@@ -291,6 +321,13 @@ fn init_options(core: Core) -> &'static [(&'static str, &'static str)] {
             ("gambatte_gb_bootloader", "enabled"),
             ("gambatte_rumble_level", "10"),
         ],
+        #[cfg(feature = "pokedaisy")]
+        Core::Pokedaisy => &[
+            ("pokedaisy_panel", POKEDAISY_PANEL),
+            ("pokedaisy_aspect", "expand"),
+            ("armgba_frame_skip", "auto"),
+            ("armgba_skip_bios", "enabled"),
+        ],
         _ => &[],
     }
 }
@@ -304,6 +341,13 @@ pub fn apply_core_options(
     colour: bool,
     palette: Option<GbColors>,
 ) {
+    #[cfg(feature = "pokedaisy")]
+    if which == Core::Pokedaisy {
+        if let Some((key, value)) = colour_option(which, platform, colour) {
+            core.set_option(key, value);
+        }
+        return;
+    }
     if which != Core::Gambatte {
         core.set_option(&format!("{}_frameskip", which.as_str()), "auto");
     }

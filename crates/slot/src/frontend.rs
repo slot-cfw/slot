@@ -1244,7 +1244,17 @@ impl Frontend {
             let launch = self.session.launches();
             self.picture_is(Picture::Game(launch, frame.cut()), compositor);
             compositor.upload_game(&frame);
+            if let Some(size) = self.ds.keep_companion(&self.session, &frame) {
+                self.session.app_mut().set_companion_picture(Some(size));
+                compositor.set_game_layout(self.session.app().game_layout());
+            }
             crate::latency::taken();
+        }
+        if self.session.app().pokedaisy_seated() {
+            compositor.set_screen_effect(self.session.app().screen_effect());
+        } else {
+            self.ds.drop_companion();
+            self.session.app_mut().set_companion_picture(None);
         }
         self.cart_faces.sync(self.session.app_mut(), compositor);
         sync_clock(self.session.app_mut(), compositor, &mut self.clocks);
@@ -1483,6 +1493,10 @@ impl Frontend {
 
     pub fn ds_frame(&self) -> Option<&[u8]> {
         self.ds.last_frame()
+    }
+
+    pub fn companion(&self) -> Option<slot_retro::View<'_>> {
+        self.ds.companion()
     }
 
     pub fn ds_direct(&self) -> bool {
@@ -2160,7 +2174,8 @@ fn sync_overlay(app: &mut App, compositor: &mut Compositor, state: &mut OverlayS
         }
     }
     let ds_top = ds_top || !crate::overlay::two_screens(platform);
-    compositor.set_overlay(state.shown.map(|s| slot_gfx::Overlay {
+    let shown = state.shown.filter(|_| !app.own_picture());
+    compositor.set_overlay(shown.map(|s| slot_gfx::Overlay {
         full: if ds_top { s.top } else { s.bottom },
         tile: s.tile,
     }));

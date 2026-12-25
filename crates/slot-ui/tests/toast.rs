@@ -127,8 +127,9 @@ fn no_toast_is_shrunk_to_fit_its_box() {
     let (top, bottom) = rows(Toast::StateSaved);
     for t in Toast::all().into_iter().filter(|t| !t.alarm()) {
         let (a, b) = rows(t);
+        let tail = if t.text().contains('Q') { 3 } else { 1 };
         assert!(
-            a.abs_diff(top) <= 1 && b.abs_diff(bottom) <= 1,
+            a.abs_diff(top) <= 1 && b.abs_diff(bottom) <= tail,
             "{t:?} sits on rows {a}..{b} where the others sit on {top}..{bottom}, so it was shrunk to fit"
         );
     }

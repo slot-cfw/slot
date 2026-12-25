@@ -163,3 +163,27 @@ fn turbo_a_and_b_fire_from_whatever_they_are_bound_to() {
     pad.apply(Action::GbaDown(Btn::L2));
     assert_eq!(pad.mask(&c).turbo(0).0, ButtonMask::A);
 }
+
+#[test]
+fn l2_and_r2_reach_a_core_only_while_its_menu_is_open() {
+    use slot::input::Pad;
+    use slot_input::Action;
+    use slot_retro::ButtonMask;
+    use slot_store::{Binding, Controls, Device, GameButton};
+    let mut c = Controls::default();
+    let mut pad = Pad::default();
+    pad.apply(Action::GbaDown(Btn::L2));
+    pad.apply(Action::GbaDown(Btn::R2));
+    pad.apply(Action::GbaDown(Btn::R1));
+    assert_eq!(pad.mask(&c).0, ButtonMask::R);
+    assert_eq!(
+        pad.core_menu_mask(&c).0,
+        ButtonMask::R | ButtonMask::L2 | ButtonMask::R2
+    );
+    c.set_game(GameButton::L, Binding::plain(Device::L2));
+    assert_eq!(
+        pad.core_menu_mask(&c).0,
+        ButtonMask::R | ButtonMask::L | ButtonMask::R2,
+        "L2 pressed both L and L2 after L moved to it"
+    );
+}

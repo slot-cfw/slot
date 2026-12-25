@@ -10,10 +10,12 @@ vars:
   ANDROID_NDK:
     sh: echo "${ANDROID_NDK:-$HOME/Library/Android/sdk/ndk/30.0.15729638}"
   ANDROID_LIBS: vendor/android/arm64-v8a
+  ANDROID_POKEDAISY: vendor/android/pokedaisy
   ANDROID_SDK:
     sh: echo "${ANDROID_HOME:-$HOME/Library/Android/sdk}"
   ANDROID_BUILD_TOOLS: '{{.ANDROID_SDK}}/build-tools/36.1.0'
   DSPERATE_COMMIT: 6e87946d10732cd6d56b6399bdf4d53029086b42
+  POKEDAISY_COMMIT: 8c252f65b7c8ee12e7a7d7bf5176dd3930bf2898
   EXFATPROGS_VERSION: 1.4.3
   EXFATPROGS_SHA256: 4b5052cba6ff9f6dcb1c63eeeac328620472c5b0b3caf3d38e4ada50e75469d3
   SLOT_IN_PROCESS: >-
@@ -508,6 +510,22 @@ tasks:
       - cp vendor/gambatte_libretro.so.meta vendor/gambatte-src.meta
       - 'echo "built vendor/gambatte_libretro.so from vendor/gambatte-src.tar.gz @ {{.GAMBATTE_COMMIT}}"'
 
+  core:pokedaisy:
+    desc: Build the aarch64 linux PokeDaisy GBA core for the RG DS+ from its pinned sources. It never ships
+    status:
+      - test -f vendor/pokedaisy_gba_libretro.so
+      - test "$(cat vendor/pokedaisy_gba_libretro.so.meta 2>/dev/null)" = "$(sh cores/pokedaisy/build.sh stamp {{.POKEDAISY_COMMIT}})"
+    cmds:
+      - rm -f vendor/pokedaisy_gba_libretro.so vendor/pokedaisy_gba_libretro.so.meta
+      - sh cores/pokedaisy/build.sh fetch {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src
+      - task: device:sh
+        vars:
+          CMD: >-
+            sh cores/pokedaisy/build.sh build {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src
+            target-device/pokedaisy vendor/pokedaisy_gba_libretro.so
+      - file vendor/pokedaisy_gba_libretro.so | grep -q aarch64
+      - 'echo "built vendor/pokedaisy_gba_libretro.so"'
+
   core:gambatte:update:
     desc: Refetch Gambatte's source archive and rebuild the core from it, even if the set is current
     cmds:
@@ -540,6 +558,20 @@ tasks:
         done
       - 'echo "built the Android cores in {{.ANDROID_LIBS}}"'
 
+  core:android:pokedaisy:
+    desc: Build the PokeDaisy GBA core for arm64 Android from its pinned sources. It never ships
+    env:
+      ANDROID_NDK: '{{.ANDROID_NDK}}'
+    status:
+      - test -f {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so
+      - test "$(cat {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so.meta 2>/dev/null)" = "$(sh cores/pokedaisy/build.sh android-stamp {{.POKEDAISY_COMMIT}})"
+    cmds:
+      - rm -f {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so.meta
+      - sh cores/pokedaisy/build.sh fetch {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src
+      - sh cores/pokedaisy/build.sh build-android {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src target-android/pokedaisy {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so
+      - file {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so | grep -q 'ARM aarch64'
+      - 'echo "built {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so"'
+
   build:android:
     desc: Build libslot_android.so for arm64 Android into target-android
     env:
@@ -548,12 +580,16 @@ tasks:
       AR_aarch64_linux_android: '{{.ANDROID_NDK}}/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-ar'
       CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: '{{.ANDROID_NDK}}/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android31-clang'
     cmds:
-      - cargo build -p slot-android --release --target aarch64-linux-android --target-dir target-android
+      - cargo build -p slot-android --release --target aarch64-linux-android --target-dir target-android{{if .FEATURES}} --features {{.FEATURES}}{{end}}
 
   apk:package:
     desc: Package slot for Android as an unsigned, aligned APK at target-android/apk/aligned.apk
     internal: true
-    deps: [ build:android, core:android, web:android ]
+    deps:
+      - task: build:android
+        vars: { FEATURES: '{{.FEATURES}}' }
+      - core:android
+      - web:android
     vars:
       OUT: target-android/apk
     cmds:
@@ -569,7 +605,7 @@ tasks:
           --version-code 1 --version-name "$(git describe --tags --always)" \
           "$out/res.zip"
         cp target-android/aarch64-linux-android/release/libslot_android.so "$out/stage/lib/arm64-v8a/"
-        for so in {{.ANDROID_LIBS}}/*.so; do cp "$so" "$out/stage/lib/arm64-v8a/lib$(basename "$so")"; done
+        for so in {{.ANDROID_LIBS}}/*.so {{.EXTRA_CORE}}; do cp "$so" "$out/stage/lib/arm64-v8a/lib$(basename "$so")"; done
         mkdir -p "$out/stage/assets/web"
         cp -R web/dist-android/. "$out/stage/assets/web/"
         (cd web/dist-android && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while read -r f; do printf '%s  %s\n' "$(shasum -a 256 "$f" | cut -c1-16)" "$f"; done) > "$out/stage/assets/web.list"
@@ -585,6 +621,20 @@ tasks:
         "{{.ANDROID_BUILD_TOOLS}}/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
           --out target-android/slot-debug.apk target-android/apk/aligned.apk
       - 'echo "built target-android/slot-debug.apk"'
+
+  apk:debug:pokedaisy:
+    desc: Package slot for Android with the PokeDaisy core to try, at target-android/slot-pokedaisy-debug.apk. It never ships
+    deps: [ core:android:pokedaisy ]
+    cmds:
+      - task: apk:package
+        vars:
+          FEATURES: pokedaisy
+          EXTRA_CORE: '{{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so'
+      - |
+        set -euo pipefail
+        "{{.ANDROID_BUILD_TOOLS}}/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+          --out target-android/slot-pokedaisy-debug.apk target-android/apk/aligned.apk
+      - 'echo "built target-android/slot-pokedaisy-debug.apk"'
 
   apk:release:
     desc: >-
@@ -683,6 +733,19 @@ tasks:
       - cp target-device/device/slot target-device/device-ds/slot
       - file target-device/device-ds/slot | grep -q aarch64
       - 'echo "built target-device/device-ds/slot"'
+
+  build:device:pokedaisy:
+    desc: Build for trying PokeDaisy on the RG DS+, the DS+ build plus the pokedaisy feature. It never ships
+    cmds:
+      - task: device:sh
+        vars:
+          CMD: >-
+            cargo build --profile device --target-dir target-device
+            -p slot --no-default-features --features device,nds,pokedaisy
+      - mkdir -p target-device/device-pokedaisy
+      - mv target-device/device/slot target-device/device-pokedaisy/slot
+      - file target-device/device-pokedaisy/slot | grep -q aarch64
+      - 'echo "built target-device/device-pokedaisy/slot"'
 
   bench:device:
     desc: Build core_bench, slot-retro's headless core benchmark, for the H700. It never ships

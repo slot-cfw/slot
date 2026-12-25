@@ -160,6 +160,10 @@ fn draw_both(
         pass.set_grade(compositor.grade());
         pass.upload(frame);
     }
+    if let Some(view) = frontend.companion() {
+        pass.set_grade(compositor.grade());
+        pass.upload_companion(view.w, view.h, view.px);
+    }
     surface.swap()?;
     surface.select_panel(1)?;
     let panel = surface.window_size();
@@ -168,7 +172,10 @@ fn draw_both(
         BottomSource::DsScreen if frontend.ds_frame().is_some() => {
             pass.draw_screen_powered(DsScreen::Bottom, panel, frontend.screen_power())
         }
-        BottomSource::DsScreen | BottomSource::Black => pass.clear(panel),
+        BottomSource::Companion if frontend.companion().is_some() => {
+            pass.draw_companion(panel, frontend.screen_power())
+        }
+        BottomSource::DsScreen | BottomSource::Companion | BottomSource::Black => pass.clear(panel),
     }
     let swapped = surface.swap();
     surface.select_panel(0)?;

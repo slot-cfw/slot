@@ -11,6 +11,7 @@ use crate::core::{c_path, AvInfo, ButtonMask, CoreError, RetroCore, GBA_H, GBA_W
 use crate::ffi::*;
 use crate::link::Link;
 use crate::rumble::Rumble;
+use crate::two_screens::{pack, Picture};
 
 const VIDEO_BYTES: usize = (GBA_W * GBA_H * 4) as usize;
 
@@ -20,6 +21,15 @@ static LIVE: AtomicBool = AtomicBool::new(false);
 enum PixelFormat {
     Xrgb8888,
     Rgb565,
+}
+
+struct Two {
+    panel: Option<(u32, u32)>,
+    touch: Option<(u8, u8)>,
+    game: Picture,
+    companion: Picture,
+    fresh: bool,
+    out: Vec<u8>,
 }
 
 struct Host {
@@ -38,6 +48,10 @@ struct Host {
     options: std::collections::HashMap<String, std::ffi::CString>,
     options_dirty: bool,
     declared: std::collections::HashMap<String, Vec<String>>,
+    two: Option<Two>,
+    menu_open: bool,
+    menu_presses: u8,
+    asks_menu_presses: bool,
 }
 
 thread_local! {
@@ -210,7 +224,144 @@ unsafe extern "C" fn environment(cmd: c_uint, data: *mut c_void) -> bool {
             })
             .is_some()
         }
+        COMPANION_DUAL_SCREEN => {
+            if data.is_null() {
+                return false;
+            }
+            with_host(|h| match &h.two {
+                Some(two) => two.describe(&mut *(data as *mut DualScreen)),
+                None => false,
+            })
+            .unwrap_or(false)
+        }
+        COMPANION_SECOND_SCREEN => {
+            if data.is_null() {
+                return false;
+            }
+            with_host(|h| match &mut h.two {
+                Some(two) if two.panel.is_some() => {
+                    two.take_companion(&*(data as *const SecondScreen));
+                    true
+                }
+                _ => false,
+            })
+            .unwrap_or(false)
+        }
+        COMPANION_MENU_OPEN => {
+            if data.is_null() {
+                return false;
+            }
+            with_host(|h| h.menu_open = *(data as *const bool)).is_some()
+        }
+        COMPANION_MENU_PRESS => {
+            if data.is_null() {
+                return false;
+            }
+            with_host(|h| {
+                h.asks_menu_presses = true;
+                *(data as *mut c_uint) = c_uint::from(std::mem::take(&mut h.menu_presses));
+            })
+            .is_some()
+        }
         _ => false,
+    }
+}
+
+impl Host {
+    fn takes_xy(&self) -> bool {
+        self.two.is_some() && (self.menu_open || !self.asks_menu_presses)
+    }
+}
+
+impl Two {
+    fn pointer(&self, id: c_uint) -> i16 {
+        let Some((x, y)) = self.touch.filter(|_| self.panel.is_none()) else {
+            return 0;
+        };
+        let span = |v: u8, of: i32| ((i32::from(v) * 2 + 1) * 0xfffe / (of * 2) - 0x7fff) as i16;
+        match id {
+            POINTER_X => span(x, crate::DS_W as i32),
+            POINTER_Y => span(y, crate::DS_H as i32 / 2),
+            POINTER_PRESSED => 1,
+            _ => 0,
+        }
+    }
+
+    fn describe(&self, out: &mut DualScreen) -> bool {
+        let Some(panel) = self.panel else {
+            return false;
+        };
+        let span = |v: u8, of: i32| (i32::from(v) * 2 + 1) * 65535 / (of * 2);
+        out.has_dual = 1;
+        out.enabled = 1;
+        out.screen_w = panel.0 as c_int;
+        out.screen_h = panel.1 as c_int;
+        if let Some((x, y)) = self.touch {
+            out.ptr_x = span(x, crate::DS_W as i32);
+            out.ptr_y = span(y, crate::DS_H as i32 / 2);
+        }
+        out.ptr_down = c_int::from(self.touch.is_some());
+        out.ptr_inside = c_int::from(self.touch.is_some());
+        true
+    }
+
+    unsafe fn take_companion(&mut self, screen: &SecondScreen) {
+        if screen.pixels.is_null() || screen.w <= 0 || screen.h <= 0 {
+            return;
+        }
+        let n = screen.w as usize * screen.h as usize * 4;
+        self.companion.w = screen.w as u32;
+        self.companion.h = screen.h as u32;
+        self.companion.px.clear();
+        self.companion
+            .px
+            .extend_from_slice(std::slice::from_raw_parts(screen.pixels as *const u8, n));
+        self.fresh = true;
+    }
+
+    unsafe fn take_game(
+        &mut self,
+        data: *const u8,
+        (w, h): (u32, u32),
+        pitch: usize,
+        format: PixelFormat,
+    ) {
+        self.game.w = w;
+        self.game.h = h;
+        self.game.px.resize(w as usize * h as usize * 4, 0);
+        for y in 0..h as usize {
+            let row = &mut self.game.px[y * w as usize * 4..][..w as usize * 4];
+            copy_row(data.add(y * pitch), row, format);
+        }
+        self.fresh = true;
+    }
+
+    fn compose(&mut self) {
+        if std::mem::take(&mut self.fresh) && self.game.w > 0 {
+            pack(&self.game, &self.companion, &mut self.out);
+        }
+    }
+}
+
+unsafe fn copy_row(src: *const u8, row: &mut [u8], format: PixelFormat) {
+    match format {
+        PixelFormat::Xrgb8888 => {
+            ptr::copy_nonoverlapping(src, row.as_mut_ptr(), row.len());
+        }
+        PixelFormat::Rgb565 => {
+            for (x, out) in row.chunks_exact_mut(4).enumerate() {
+                let p = ptr::read_unaligned((src as *const u16).add(x));
+                let r = ((p >> 11) & 0x1f) as u8;
+                let g = ((p >> 5) & 0x3f) as u8;
+                let b = (p & 0x1f) as u8;
+                out.copy_from_slice(&[
+                    (b << 3) | (b >> 2),
+                    (g << 2) | (g >> 4),
+                    (r << 3) | (r >> 2),
+                    0,
+                ]);
+            }
+        }
     }
 }
 
@@ -310,6 +461,10 @@ unsafe extern "C" fn video_refresh(
         return;
     }
     with_host(|h| {
+        if let Some(two) = &mut h.two {
+            two.take_game(data as *const u8, (width, height), pitch, h.format);
+            return;
+        }
         let cols = width.min(GBA_W) as usize;
         let rows = height.min(GBA_H) as usize;
         let ox = (GBA_W as usize - cols) / 2;
@@ -320,24 +475,7 @@ unsafe extern "C" fn video_refresh(
         for y in 0..rows {
             let src = (data as *const u8).add(y * pitch);
             let row = ((y + oy) * GBA_W as usize + ox) * 4;
-            match h.format {
-                PixelFormat::Xrgb8888 => {
-                    ptr::copy_nonoverlapping(src, h.video.as_mut_ptr().add(row), cols * 4);
-                }
-                PixelFormat::Rgb565 => {
-                    for x in 0..cols {
-                        let p = ptr::read_unaligned((src as *const u16).add(x));
-                        let r = ((p >> 11) & 0x1f) as u8;
-                        let g = ((p >> 5) & 0x3f) as u8;
-                        let b = (p & 0x1f) as u8;
-                        let o = row + x * 4;
-                        h.video[o] = (b << 3) | (b >> 2);
-                        h.video[o + 1] = (g << 2) | (g >> 4);
-                        h.video[o + 2] = (r << 3) | (r >> 2);
-                        h.video[o + 3] = 0;
-                    }
-                }
-            }
+            copy_row(src, &mut h.video[row..row + cols * 4], h.format);
         }
     });
 }
@@ -359,6 +497,9 @@ unsafe extern "C" fn audio_batch(data: *const i16, frames: usize) -> usize {
 unsafe extern "C" fn input_poll() {}
 
 unsafe extern "C" fn input_state(port: c_uint, device: c_uint, _index: c_uint, id: c_uint) -> i16 {
+    if device == DEVICE_POINTER && port == 0 {
+        return with_host(|h| h.two.as_ref().map_or(0, |two| two.pointer(id))).unwrap_or(0);
+    }
     if device != DEVICE_JOYPAD {
         return 0;
     }
@@ -407,6 +548,17 @@ impl LibretroCore {
         }
         Self::open_inner(dylib, system_dir, save_dir, preset)
             .inspect_err(|_| LIVE.store(false, Ordering::SeqCst))
+    }
+
+    pub fn set_own_picture(&mut self, second_screen: Option<(u32, u32)>) {
+        self.host.two = Some(Two {
+            panel: second_screen,
+            touch: None,
+            game: Picture::default(),
+            companion: Picture::default(),
+            fresh: false,
+            out: vec![0; VIDEO_BYTES],
+        });
     }
 
     pub fn reported_system_dir(&self) -> String {
@@ -489,6 +641,10 @@ impl LibretroCore {
                 .collect(),
             options_dirty: false,
             declared: std::collections::HashMap::new(),
+            two: None,
+            menu_open: false,
+            menu_presses: 0,
+            asks_menu_presses: false,
         });
         unsafe {
             let _a = Active::bind(&mut host);
@@ -608,8 +764,32 @@ impl RetroCore for LibretroCore {
             return;
         }
         self.host.inputs = [p1.0, p2.0];
-        let _a = Active::bind(&mut self.host);
-        unsafe { (self.api.run)() };
+        {
+            let _a = Active::bind(&mut self.host);
+            unsafe { (self.api.run)() };
+        }
+        self.host.menu_presses = 0;
+        if let Some(two) = &mut self.host.two {
+            two.compose();
+        }
+    }
+
+    fn set_touch(&mut self, at: Option<(u8, u8)>) {
+        if let Some(two) = &mut self.host.two {
+            two.touch = at;
+        }
+    }
+
+    fn takes_xy(&self) -> bool {
+        self.host.takes_xy()
+    }
+
+    fn press_menu(&mut self, presses: u8) {
+        self.host.menu_presses |= presses;
+    }
+
+    fn menu_open(&self) -> bool {
+        self.host.menu_open
     }
 
     fn reset(&mut self) {
@@ -626,7 +806,10 @@ impl RetroCore for LibretroCore {
     }
 
     fn video_xrgb8888(&self) -> &[u8] {
-        &self.host.video
+        match &self.host.two {
+            Some(two) => &two.out,
+            None => &self.host.video,
+        }
     }
 
     fn take_audio(&mut self) -> Vec<i16> {
@@ -747,6 +930,10 @@ mod tests {
             options,
             options_dirty,
             declared: HashMap::new(),
+            two: None,
+            menu_open: false,
+            menu_presses: 0,
+            asks_menu_presses: false,
         })
     }
 
@@ -765,6 +952,155 @@ mod tests {
             key: ptr::null(),
             value: ptr::null(),
         }
+    }
+
+    #[test]
+    fn a_core_asking_for_a_second_screen_gets_none_unless_it_was_given_one() {
+        let mut host = host_with(HashMap::new(), false);
+        let _active = Active::bind(&mut host);
+        let mut dual: DualScreen = unsafe { std::mem::zeroed() };
+        assert!(!unsafe {
+            environment(
+                COMPANION_DUAL_SCREEN,
+                &mut dual as *mut DualScreen as *mut c_void,
+            )
+        });
+        assert_eq!(dual.enabled, 0);
+    }
+
+    #[test]
+    fn a_core_says_when_its_menu_opens_and_closes() {
+        let mut host = host_with(HashMap::new(), false);
+        for open in [true, false] {
+            let mut said = open;
+            {
+                let _active = Active::bind(&mut host);
+                assert!(unsafe {
+                    environment(COMPANION_MENU_OPEN, &mut said as *mut bool as *mut c_void)
+                });
+                assert!(!unsafe { environment(COMPANION_MENU_OPEN, ptr::null_mut()) });
+            }
+            assert_eq!(host.menu_open, open);
+        }
+    }
+
+    #[test]
+    fn a_core_hears_each_menu_press_once() {
+        let mut host = host_with(HashMap::new(), false);
+        host.menu_presses = 3;
+        let _active = Active::bind(&mut host);
+        let ask = || {
+            let mut presses: c_uint = 9;
+            assert!(unsafe {
+                environment(
+                    COMPANION_MENU_PRESS,
+                    &mut presses as *mut c_uint as *mut c_void,
+                )
+            });
+            presses
+        };
+        assert_eq!([ask(), ask()], [3, 0]);
+        assert_eq!(unsafe { with_host(|h| h.asks_menu_presses) }, Some(true));
+        assert!(!unsafe { environment(COMPANION_MENU_PRESS, ptr::null_mut()) });
+    }
+
+    #[test]
+    fn x_and_y_are_turbo_again_once_slot_owns_the_menu_buttons() {
+        let mut host = host_with(HashMap::new(), false);
+        assert!(!host.takes_xy());
+        host.two = Some(Two {
+            panel: None,
+            touch: None,
+            game: Picture::default(),
+            companion: Picture::default(),
+            fresh: false,
+            out: Vec::new(),
+        });
+        assert!(host.takes_xy());
+        host.asks_menu_presses = true;
+        assert!(!host.takes_xy());
+        host.menu_open = true;
+        assert!(host.takes_xy());
+    }
+
+    #[test]
+    fn a_core_with_one_screen_keeps_its_own_picture_size() {
+        let mut host = host_with(HashMap::new(), false);
+        host.two = Some(Two {
+            panel: None,
+            touch: None,
+            game: Picture::default(),
+            companion: Picture::default(),
+            fresh: false,
+            out: Vec::new(),
+        });
+        let _active = Active::bind(&mut host);
+        let mut dual: DualScreen = unsafe { std::mem::zeroed() };
+        assert!(!unsafe {
+            environment(
+                COMPANION_DUAL_SCREEN,
+                &mut dual as *mut DualScreen as *mut c_void,
+            )
+        });
+        let px = vec![0u32; 480 * 320];
+        unsafe { video_refresh(px.as_ptr() as *const c_void, 480, 320, 480 * 4) };
+        let sizes = unsafe {
+            with_host(|h| {
+                let two = h.two.as_mut().unwrap();
+                two.compose();
+                let shown = crate::two_screens(&two.out).unwrap();
+                [shown.game, shown.companion].map(|v| (v.w, v.h))
+            })
+        };
+        assert_eq!(sizes, Some([(480, 320), (0, 0)]));
+    }
+
+    #[test]
+    fn a_touch_reaches_a_core_with_one_screen_as_a_pointer() {
+        let read = |panel, touch| {
+            let mut host = host_with(HashMap::new(), false);
+            host.two = Some(Two {
+                panel,
+                touch,
+                game: Picture::default(),
+                companion: Picture::default(),
+                fresh: false,
+                out: Vec::new(),
+            });
+            let _active = Active::bind(&mut host);
+            [POINTER_X, POINTER_Y, POINTER_PRESSED]
+                .map(|id| unsafe { input_state(0, DEVICE_POINTER, 0, id) })
+        };
+        let [x, y, pressed] = read(None, Some((0, 0)));
+        assert!(x < -32_500 && y < -32_500, "{x} {y}");
+        assert_eq!(pressed, 1);
+        let [x, y, _] = read(None, Some((255, 191)));
+        assert!(x > 32_500 && y > 32_500, "{x} {y}");
+        let [x, y, _] = read(None, Some((128, 96)));
+        assert!(x.abs() < 300 && y.abs() < 300, "{x} {y}");
+        assert_eq!(read(None, None), [0, 0, 0]);
+        assert_eq!(read(Some((1024, 768)), Some((9, 9))), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_touch_reaches_the_second_screen_across_its_whole_width() {
+        let two = |touch| Two {
+            panel: Some((1024, 768)),
+            touch,
+            game: Picture::default(),
+            companion: Picture::default(),
+            fresh: false,
+            out: Vec::new(),
+        };
+        let mut dual: DualScreen = unsafe { std::mem::zeroed() };
+        two(Some((255, 191))).describe(&mut dual);
+        assert_eq!((dual.screen_w, dual.screen_h), (1024, 768));
+        assert_eq!((dual.ptr_down, dual.ptr_inside), (1, 1));
+        assert!((65300..=65535).contains(&dual.ptr_x), "{}", dual.ptr_x);
+        assert!((65300..=65535).contains(&dual.ptr_y), "{}", dual.ptr_y);
+        let mut dual: DualScreen = unsafe { std::mem::zeroed() };
+        two(None).describe(&mut dual);
+        assert_eq!((dual.enabled, dual.ptr_down), (1, 0));
     }
 
     #[test]
