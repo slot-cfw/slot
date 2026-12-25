@@ -59,6 +59,40 @@ fn an_empty_menu_only_peeks() {
     assert!(matches!(a.phase(), Phase::Playing { .. }));
 }
 
+fn top_strip(a: &App) -> Option<f32> {
+    let mut out = Vec::new();
+    a.draw(&mut out);
+    let strip = slot_ui::plate(slot_ui::Canvas::FRAMED, 0.0);
+    let Draw::Rect { w, h, .. } = strip else {
+        unreachable!()
+    };
+    out.iter().find_map(|d| match d {
+        Draw::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: dw,
+            h: dh,
+            colour: [r, g, b, alpha],
+        } if (*dw, *dh) == (w, h) && r + g + b == 0.0 => Some(*alpha),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_peek_darkens_the_game_behind_the_bar_and_fades_with_it() {
+    let (_d, mut a) = playing(0);
+    assert_eq!(top_strip(&a), None);
+    a.apply(Action::QuickMenu);
+    frames(&mut a, 200);
+    let full = top_strip(&a).expect("nothing behind the bar");
+    assert!(full > 0.5, "{full}");
+    frames(&mut a, 1150);
+    let fading = top_strip(&a).expect("the strip left before the bar");
+    assert!(fading < full, "{fading}");
+    frames(&mut a, 300);
+    assert_eq!(top_strip(&a), None);
+}
+
 #[test]
 fn a_menu_with_states_opens() {
     let (_d, mut a) = playing(1);

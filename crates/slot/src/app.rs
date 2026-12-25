@@ -4984,6 +4984,7 @@ impl App {
         }
         let alpha = ((PEEK_MS - since) as f32 / PEEK_FADE_MS as f32).min(1.0);
         let start = out.len();
+        out.push(slot_ui::plate(self.canvas(), 0.0));
         slot_ui::draw_corners(
             self.canvas(),
             self.hud_gauge(),

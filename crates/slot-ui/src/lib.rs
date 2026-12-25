@@ -118,7 +118,8 @@ pub use plate::{
     HINT_EDGE, HINT_GAP, HINT_H, TITLE_H, TITLE_LINE_H, TITLE_W,
 };
 pub use polaroids::{
-    draw_album_chrome, photo_face, AlbumChrome, PhotoFace, Polaroids, DOT, LEGEND, PHOTO_H, PHOTO_W,
+    draw_album_chrome, photo_face, plate, AlbumChrome, PhotoFace, Polaroids, DOT, LEGEND, PHOTO_H,
+    PHOTO_W,
 };
 pub use power_menu::{menu_detail_face, menu_face, PowerChoice, MENU_PAD};
 pub use quick_menu::{
