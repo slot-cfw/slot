@@ -2,20 +2,34 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::device::{charge_at, first_dir, is_battery, read_number};
+use crate::device::{backlight_value, charge_at, first_dir, is_battery, read_number};
 use crate::{Battery, Charge, LedState, Platform};
 
 pub type BatteryReader = Box<dyn Fn() -> Option<Battery> + Send>;
 pub type VolumeSetter = Box<dyn FnMut(u8) + Send>;
+pub type BrightnessSetter = Box<dyn FnMut(u8) + Send>;
 pub type OnlineCheck = Box<dyn Fn() -> bool + Send>;
 
 const ONLINE_EVERY: Duration = Duration::from_secs(1);
+const SYSTEM_BRIGHTNESS_MAX: u8 = 255;
+const STEPS: std::ops::RangeInclusive<u8> = 1..=10;
+
+fn brightness_value(step: u8) -> u8 {
+    backlight_value(step, u32::from(SYSTEM_BRIGHTNESS_MAX)) as u8
+}
+
+pub fn brightness_step(value: u8) -> u8 {
+    STEPS
+        .min_by_key(|step| brightness_value(*step).abs_diff(value))
+        .unwrap_or(*STEPS.start())
+}
 
 pub struct AndroidPlatform {
     root: PathBuf,
     battery: Option<PathBuf>,
     reader: Option<BatteryReader>,
     volume: Option<VolumeSetter>,
+    brightness: Option<BrightnessSetter>,
     online: Option<OnlineCheck>,
     seen: Mutex<Option<(Instant, bool)>>,
 }
@@ -28,6 +42,7 @@ impl AndroidPlatform {
             battery,
             reader: None,
             volume: None,
+            brightness: None,
             online: None,
             seen: Mutex::new(None),
         }
@@ -40,6 +55,11 @@ impl AndroidPlatform {
 
     pub fn with_volume(mut self, setter: VolumeSetter) -> Self {
         self.volume = Some(setter);
+        self
+    }
+
+    pub fn with_brightness(mut self, setter: BrightnessSetter) -> Self {
+        self.brightness = Some(setter);
         self
     }
 
@@ -97,6 +117,12 @@ impl Platform for AndroidPlatform {
     fn set_clock(&mut self, _secs: i64) {}
 
     fn set_rumble(&mut self, _strength: u16) {}
+
+    fn set_system_brightness(&mut self, step: u8) {
+        if let Some(set) = &mut self.brightness {
+            set(brightness_value(step));
+        }
+    }
 
     fn set_volume(&mut self, percent: u8) {
         if let Some(set) = &mut self.volume {

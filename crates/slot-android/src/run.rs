@@ -283,6 +283,9 @@ fn android_main(app: AndroidApp) {
     if let Some(setter) = access::volume_setter(&app) {
         platform = platform.with_volume(setter);
     }
+    if let Some(setter) = access::brightness_setter(&app) {
+        platform = platform.with_brightness(setter);
+    }
     if let Some(check) = access::online_check(&app) {
         platform = platform.with_online(check);
     }
@@ -297,6 +300,9 @@ fn android_main(app: AndroidApp) {
     frontend.app_mut().use_system_clock(system_zone());
     if let Some(volume) = access::system_volume(&app) {
         frontend.app_mut().adopt_system_volume(volume);
+    }
+    if let Some(brightness) = access::system_brightness(&app) {
+        frontend.app_mut().adopt_system_brightness(brightness);
     }
     frontend.upload_boot_faces(&mut compositor);
     frontend.upload_bezel(&mut compositor, window);
@@ -327,7 +333,12 @@ fn android_main(app: AndroidApp) {
                     }
                 }
                 Step::Unfocus => keys.set_focused(false),
-                Step::Focus => keys.set_focused(true),
+                Step::Focus => {
+                    keys.set_focused(true);
+                    if let Some(brightness) = access::system_brightness(&app) {
+                        frontend.app_mut().adopt_system_brightness(brightness);
+                    }
+                }
                 Step::Save => {
                     frontend.rest();
                     frontend.close_audio();

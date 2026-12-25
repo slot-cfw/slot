@@ -63,6 +63,10 @@ impl Power {
         self.platform.set_rumble(strength);
     }
 
+    pub fn set_system_brightness(&mut self, step: u8) {
+        self.platform.set_system_brightness(step);
+    }
+
     pub fn set_volume(&mut self, percent: u8) {
         self.platform.set_volume(percent);
     }

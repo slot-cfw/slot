@@ -11,7 +11,9 @@ mod motor;
 mod power;
 mod sim;
 
-pub use android::{AndroidPlatform, BatteryReader, OnlineCheck, VolumeSetter};
+pub use android::{
+    brightness_step, AndroidPlatform, BatteryReader, BrightnessSetter, OnlineCheck, VolumeSetter,
+};
 pub use device::{
     card_kernel_lines, card_mount_in, has_bit, motor_change, read_only, read_only_in,
     record_first_frame, rumble_node, stage_repair, take_repair_result, trace_first_frame,
@@ -71,6 +73,8 @@ pub trait Platform: Send {
     fn set_network_time(&mut self, _on: bool) {}
 
     fn set_rumble(&mut self, strength: u16);
+
+    fn set_system_brightness(&mut self, _step: u8) {}
 
     fn set_volume(&mut self, _percent: u8) {}
 

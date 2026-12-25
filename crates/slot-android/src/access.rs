@@ -1,11 +1,15 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use android_activity::AndroidApp;
 use jni::objects::{JObject, JString};
 use jni::JavaVM;
-use slot_power::{Battery, BatteryReader, Charge, OnlineCheck, VolumeSetter};
+use slot_power::{Battery, BatteryReader, BrightnessSetter, Charge, OnlineCheck, VolumeSetter};
 
 const ALL_FILES: &str = "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION";
+const WRITE_SETTINGS: &str = "android.settings.action.MANAGE_WRITE_SETTINGS";
+const ASK_AGAIN: Duration = Duration::from_secs(2);
+const BRIGHTNESS: &str = "screen_brightness";
 
 fn with_activity<T>(
     app: &AndroidApp,
@@ -37,33 +41,41 @@ pub fn granted(app: &AndroidApp) -> bool {
 
 pub fn request(app: &AndroidApp) {
     with_activity(app, |env, activity| {
-        let package = env
-            .call_method(activity, "getPackageName", "()Ljava/lang/String;", &[])?
-            .l()?;
-        let package: String = env.get_string(&JString::from(package))?.into();
-        let action = env.new_string(ALL_FILES)?;
-        let uri = env.new_string(format!("package:{package}"))?;
-        let uri = env
-            .call_static_method(
-                "android/net/Uri",
-                "parse",
-                "(Ljava/lang/String;)Landroid/net/Uri;",
-                &[(&uri).into()],
-            )?
-            .l()?;
-        let intent = env.new_object(
-            "android/content/Intent",
-            "(Ljava/lang/String;Landroid/net/Uri;)V",
-            &[(&action).into(), (&uri).into()],
-        )?;
-        env.call_method(
-            activity,
-            "startActivity",
-            "(Landroid/content/Intent;)V",
-            &[(&intent).into()],
-        )?;
-        Ok(())
+        open_access_page(env, activity, ALL_FILES)
     });
+}
+
+fn open_access_page(
+    env: &mut jni::JNIEnv,
+    activity: &JObject,
+    page: &str,
+) -> jni::errors::Result<()> {
+    let package = env
+        .call_method(activity, "getPackageName", "()Ljava/lang/String;", &[])?
+        .l()?;
+    let package: String = env.get_string(&JString::from(package))?.into();
+    let action = env.new_string(page)?;
+    let uri = env.new_string(format!("package:{package}"))?;
+    let uri = env
+        .call_static_method(
+            "android/net/Uri",
+            "parse",
+            "(Ljava/lang/String;)Landroid/net/Uri;",
+            &[(&uri).into()],
+        )?
+        .l()?;
+    let intent = env.new_object(
+        "android/content/Intent",
+        "(Ljava/lang/String;Landroid/net/Uri;)V",
+        &[(&action).into(), (&uri).into()],
+    )?;
+    env.call_method(
+        activity,
+        "startActivity",
+        "(Landroid/content/Intent;)V",
+        &[(&intent).into()],
+    )?;
+    Ok(())
 }
 
 pub fn native_lib_dir(app: &AndroidApp) -> Option<PathBuf> {
@@ -206,6 +218,94 @@ pub fn volume_setter(app: &AndroidApp) -> Option<VolumeSetter> {
         }
         if let Err(e) = set {
             eprintln!("slot: volume: {e}");
+        }
+    }))
+}
+
+fn content_resolver<'local>(
+    env: &mut jni::JNIEnv<'local>,
+    activity: &JObject,
+) -> jni::errors::Result<JObject<'local>> {
+    env.call_method(
+        activity,
+        "getContentResolver",
+        "()Landroid/content/ContentResolver;",
+        &[],
+    )?
+    .l()
+}
+
+pub fn system_brightness(app: &AndroidApp) -> Option<u8> {
+    with_activity(app, |env, activity| {
+        env.with_local_frame(8, |env| {
+            let resolver = content_resolver(env, activity)?;
+            let name = env.new_string(BRIGHTNESS)?;
+            env.call_static_method(
+                "android/provider/Settings$System",
+                "getInt",
+                "(Landroid/content/ContentResolver;Ljava/lang/String;)I",
+                &[(&resolver).into(), (&name).into()],
+            )?
+            .i()
+        })
+    })
+    .map(|v| v.clamp(0, 255) as u8)
+}
+
+fn may_write_settings(env: &mut jni::JNIEnv, activity: &JObject) -> jni::errors::Result<bool> {
+    env.call_static_method(
+        "android/provider/Settings$System",
+        "canWrite",
+        "(Landroid/content/Context;)Z",
+        &[activity.into()],
+    )?
+    .z()
+}
+
+fn write_brightness(
+    env: &mut jni::JNIEnv,
+    activity: &JObject,
+    value: u8,
+) -> jni::errors::Result<()> {
+    let resolver = content_resolver(env, activity)?;
+    let name = env.new_string(BRIGHTNESS)?;
+    env.call_static_method(
+        "android/provider/Settings$System",
+        "putInt",
+        "(Landroid/content/ContentResolver;Ljava/lang/String;I)Z",
+        &[(&resolver).into(), (&name).into(), i32::from(value).into()],
+    )?;
+    Ok(())
+}
+
+pub fn brightness_setter(app: &AndroidApp) -> Option<BrightnessSetter> {
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }.ok()?;
+    let activity = {
+        let env = vm.attach_current_thread().ok()?;
+        let activity = unsafe { JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
+        env.new_global_ref(activity).ok()?
+    };
+    let mut asked: Option<Instant> = None;
+    Some(Box::new(move |value| {
+        let Ok(mut env) = vm.attach_current_thread_permanently() else {
+            return;
+        };
+        let set = env.with_local_frame(16, |env| {
+            let activity = activity.as_obj();
+            if may_write_settings(env, activity)? {
+                return write_brightness(env, activity, value);
+            }
+            if asked.is_none_or(|at| at.elapsed() >= ASK_AGAIN) {
+                asked = Some(Instant::now());
+                open_access_page(env, activity, WRITE_SETTINGS)?;
+            }
+            Ok(())
+        });
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+        if let Err(e) = set {
+            eprintln!("slot: brightness: {e}");
         }
     }))
 }

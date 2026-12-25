@@ -94,3 +94,43 @@ fn without_a_check_android_leaves_it_to_slot() {
     let p = AndroidPlatform::new(root.path().to_path_buf(), sysfs.path().to_path_buf());
     assert_eq!(p.online(), None);
 }
+
+#[test]
+fn a_brightness_setter_receives_androids_own_scale() {
+    let root = tempfile::tempdir().unwrap();
+    let sysfs = tempfile::tempdir().unwrap();
+    let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = got.clone();
+    let mut p = AndroidPlatform::new(root.path().to_path_buf(), sysfs.path().to_path_buf())
+        .with_brightness(Box::new(move |v| sink.lock().unwrap().push(v)));
+    for step in 1..=10 {
+        p.set_system_brightness(step);
+    }
+    let got = got.lock().unwrap();
+    assert_eq!((got[0], got[9]), (8, 255));
+    assert!(got.windows(2).all(|w| w[0] < w[1]), "{got:?}");
+    for (value, step) in got.iter().zip(1..) {
+        assert_eq!(slot_power::brightness_step(*value), step);
+    }
+}
+
+#[test]
+fn slots_own_backlight_calls_leave_androids_brightness_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let sysfs = tempfile::tempdir().unwrap();
+    let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = got.clone();
+    let mut p = AndroidPlatform::new(root.path().to_path_buf(), sysfs.path().to_path_buf())
+        .with_brightness(Box::new(move |v| sink.lock().unwrap().push(v)));
+    p.set_backlight(0);
+    p.set_backlight(6);
+    assert!(got.lock().unwrap().is_empty());
+}
+
+#[test]
+fn any_android_brightness_lands_on_the_nearest_step() {
+    assert_eq!(slot_power::brightness_step(0), 1);
+    assert_eq!(slot_power::brightness_step(1), 1);
+    assert_eq!(slot_power::brightness_step(103), 6);
+    assert_eq!(slot_power::brightness_step(250), 10);
+}

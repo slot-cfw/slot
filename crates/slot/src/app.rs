@@ -66,13 +66,8 @@ fn hide_empty_pages(mut hidden: Vec<QuickRow>) -> Vec<QuickRow> {
     }
 }
 
-pub const ANDROID_HIDDEN: [QuickRow; 5] = [
-    QuickRow::Wifi,
-    QuickRow::DateTime,
-    QuickRow::CheckUpdates,
-    QuickRow::Brightness,
-    QuickRow::PlayBrightness,
-];
+pub const ANDROID_HIDDEN: [QuickRow; 3] =
+    [QuickRow::Wifi, QuickRow::DateTime, QuickRow::CheckUpdates];
 pub const CLASH_MARK: &str = "!";
 
 #[derive(Copy, Clone, Debug)]
@@ -5445,6 +5440,9 @@ impl App {
         *level = value;
         if let (HudKind::Brightness, Some(power)) = (kind, &mut self.power) {
             power.set_backlight(value + 1);
+            if self.on_android {
+                power.set_system_brightness(value + 1);
+            }
         }
         if moved {
             self.persist_soon();
@@ -5578,6 +5576,20 @@ impl App {
     pub fn adopt_system_volume(&mut self, percent: u8) {
         *self.level_mut() = percent.min(VOLUME_MAX);
         *self.muted_mut() = false;
+        self.persist_soon();
+    }
+
+    pub fn adopt_system_brightness(&mut self, value: u8) {
+        let level = slot_power::brightness_step(value) - 1;
+        let dim = match level {
+            0 => self.state.dim,
+            _ => 0,
+        };
+        if (level, dim) == (self.state.brightness, self.state.dim) {
+            return;
+        }
+        self.state.brightness = level;
+        self.state.dim = dim;
         self.persist_soon();
     }
 

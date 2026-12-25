@@ -138,6 +138,7 @@ fn a_game_that_seats_while_locked_waits_for_the_unlock() {
 struct Volumes(
     std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
     slot_power::SimPlatform,
+    std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
 );
 
 impl slot_power::Platform for Volumes {
@@ -174,6 +175,9 @@ impl slot_power::Platform for Volumes {
     fn set_volume(&mut self, percent: u8) {
         self.0.lock().unwrap().push(percent);
     }
+    fn set_system_brightness(&mut self, step: u8) {
+        self.2.lock().unwrap().push(step);
+    }
 }
 
 fn android_with_volumes() -> (
@@ -188,11 +192,80 @@ fn android_with_volumes() -> (
         Box::new(Volumes(
             set.clone(),
             slot_power::SimPlatform::at(d.path().to_path_buf()),
+            Default::default(),
         )),
         std::time::Duration::from_secs(60),
     ));
     a.set_on_android(true);
     (d, a, set)
+}
+
+fn with_brightness(
+    android: bool,
+) -> (
+    tempfile::TempDir,
+    slot::app::App,
+    std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+) {
+    let d = tmp_root_with_carts(&["Emerald"]);
+    let mut a = app_playing_in(d.path(), "Emerald");
+    let set = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    a.set_on_android(android);
+    a.set_power(slot_power::Power::new(
+        Box::new(Volumes(
+            Default::default(),
+            slot_power::SimPlatform::at(d.path().to_path_buf()),
+            set.clone(),
+        )),
+        std::time::Duration::from_secs(60),
+    ));
+    (d, a, set)
+}
+
+#[test]
+fn the_brightness_shortcut_sets_androids_brightness() {
+    let (_d, mut a, set) = with_brightness(true);
+    let before = a.brightness();
+    a.apply(Action::BrightnessUp);
+    assert_eq!(a.brightness(), before + 1);
+    assert_eq!(*set.lock().unwrap(), [before + 2]);
+}
+
+#[test]
+fn only_a_brightness_press_writes_androids_brightness() {
+    let (_d, mut a, set) = with_brightness(true);
+    a.adopt_system_brightness(200);
+    a.apply(Action::LidClose);
+    a.apply(Action::LidOpen);
+    assert!(set.lock().unwrap().is_empty(), "{:?}", set.lock().unwrap());
+}
+
+#[test]
+fn androids_brightness_fills_the_bar_and_lifts_the_dimming() {
+    let (_d, mut a, _set) = with_brightness(true);
+    for _ in 0..30 {
+        a.apply(Action::BrightnessDown);
+    }
+    assert_eq!((a.brightness(), a.brightness_level()), (0, 0));
+    a.adopt_system_brightness(8);
+    assert_eq!(a.brightness_level(), 0, "the lowest step lost its dimming");
+    a.adopt_system_brightness(255);
+    assert_eq!((a.brightness(), a.dim()), (9, 0));
+}
+
+#[test]
+fn the_handhelds_do_not_set_a_system_brightness() {
+    let (_d, mut a, set) = with_brightness(false);
+    a.apply(Action::BrightnessUp);
+    assert!(set.lock().unwrap().is_empty());
+}
+
+#[test]
+fn android_shows_the_brightness_rows() {
+    let (_d, a, _set) = with_brightness(true);
+    let hidden = a.hidden_rows();
+    assert!(!hidden.contains(&slot_ui::QuickRow::Brightness));
+    assert!(!hidden.contains(&slot_ui::QuickRow::PlayBrightness));
 }
 
 #[test]
