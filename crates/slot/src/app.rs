@@ -810,6 +810,7 @@ pub struct App {
     joined_hidden: Option<(String, bool)>,
     wifi_bars: u8,
     wifi_faces: Option<[[slot_ui::NetFace; 4]; 2]>,
+    hud_wifi_faces: Option<[slot_ui::NetFace; 4]>,
     wifi_sampled: Millis,
     wifi_scanning: bool,
     keyboard: Option<(slot_ui::Keyboard, KeyboardFor)>,
@@ -1041,6 +1042,7 @@ impl App {
             joined_hidden: None,
             wifi_bars: 3,
             wifi_faces: None,
+            hud_wifi_faces: None,
             wifi_sampled: 0,
             wifi_scanning: false,
             keyboard: None,
@@ -3423,9 +3425,13 @@ impl App {
         self.wifi_faces = Some(faces);
     }
 
-    fn wifi_face(&self) -> Option<slot_ui::NetFace> {
-        let faces = self.wifi_faces?;
-        Some(faces[usize::from(self.light())][usize::from(self.wifi_bars.min(3))])
+    pub fn set_hud_wifi_faces(&mut self, faces: [slot_ui::NetFace; 4]) {
+        self.hud_wifi_faces = Some(faces);
+    }
+
+    fn wifi_face(&self, faces: Option<[slot_ui::NetFace; 4]>) -> Option<slot_ui::NetFace> {
+        let faces = faces.filter(|_| self.wifi_up())?;
+        Some(faces[usize::from(self.wifi_bars.min(3))])
     }
 
     pub fn set_bolt_face(&mut self, bolt: TexId) {
@@ -3496,6 +3502,14 @@ impl App {
         slot_ui::Gauge {
             battery: self.battery,
             percent: self.battery_percent,
+            wifi: self.wifi_face(self.wifi_faces.map(|f| f[usize::from(self.light())])),
+        }
+    }
+
+    fn hud_gauge(&self) -> slot_ui::Gauge {
+        slot_ui::Gauge {
+            wifi: self.wifi_face(self.hud_wifi_faces),
+            ..self.gauge()
         }
     }
 
@@ -4972,7 +4986,7 @@ impl App {
         let start = out.len();
         slot_ui::draw_corners(
             self.canvas(),
-            self.gauge(),
+            self.hud_gauge(),
             self.hud_bolt,
             self.shelf_clock,
             out,
@@ -6731,7 +6745,7 @@ impl App {
                 if !self.two_panels {
                     slot_ui::draw_corners(
                         self.canvas(),
-                        self.gauge(),
+                        self.hud_gauge(),
                         self.hud_bolt,
                         self.shelf_clock,
                         out,
@@ -6798,9 +6812,6 @@ impl App {
                         footer_ink(self.light()),
                         out,
                     );
-                    if self.wifi_up() {
-                        slot_ui::draw_wifi_icon(self.canvas(), self.gauge(), self.wifi_face(), out);
-                    }
                 }
                 if let Some(picker) = self.core_picker_shown() {
                     let lift = lift_of(picker.openness(self.now()));
@@ -6852,7 +6863,7 @@ impl App {
                 if let Some((g, _)) = &self.guide {
                     g.draw(
                         self.canvas(),
-                        self.gauge(),
+                        self.hud_gauge(),
                         self.hud_bolt,
                         self.shelf_clock,
                         out,
@@ -6863,7 +6874,7 @@ impl App {
                 if let Some(v) = &self.shot_viewer {
                     v.draw(
                         self.canvas(),
-                        self.gauge(),
+                        self.hud_gauge(),
                         self.hud_bolt,
                         self.shelf_clock,
                         out,
@@ -6876,7 +6887,7 @@ impl App {
                     p.draw_photo(self.canvas(), out);
                     p.draw_chrome(
                         self.canvas(),
-                        self.gauge(),
+                        self.hud_gauge(),
                         self.hud_bolt,
                         self.shelf_clock,
                         out,
@@ -6924,7 +6935,7 @@ impl App {
             if row.page() != QuickRow::PLAY_SCREEN && !self.two_panels {
                 slot_ui::draw_corners(
                     self.canvas(),
-                    self.gauge(),
+                    self.hud_gauge(),
                     self.hud_bolt,
                     self.shelf_clock,
                     out,
@@ -7028,9 +7039,6 @@ impl App {
             footer_ink(self.light()),
             out,
         );
-        if self.wifi_up() {
-            slot_ui::draw_wifi_icon(self.canvas(), self.gauge(), self.wifi_face(), out);
-        }
         shift_down(&mut out[start..], self.menu_footer_offset());
     }
 

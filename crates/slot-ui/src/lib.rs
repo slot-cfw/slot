@@ -86,7 +86,7 @@ pub use clock::{
 };
 pub use draw::{Canvas, Draw, TexId, OUT_H, OUT_W};
 pub use edit_text::{heading_text_face, stack_name_face};
-pub use footer::{draw_corners, draw_footer, draw_wifi_icon, footer_y, Printed, FOOTER_Y};
+pub use footer::{draw_corners, draw_footer, footer_y, Printed, FOOTER_Y};
 pub use guide::{
     cell, fitting_zoom, guide_help_face, mono_font, page_box, Guide, GuideGlyphs, GuideView,
     GUIDE_COLUMNS, GUIDE_HELP_HINT, GUIDE_HELP_TITLE, GUIDE_HINTS, GUIDE_ZOOMS, PAN_COLS,

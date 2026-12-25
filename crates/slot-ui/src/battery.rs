@@ -2,6 +2,7 @@ use slot_gfx::{Draw, TexId};
 use slot_power::{Battery, Charge};
 
 use crate::footer::Printed;
+use crate::network_menu::NetFace;
 use crate::plate::HINT_H;
 
 pub const BOLT_PX: f32 = 18.0;
@@ -23,6 +24,7 @@ const _: () = assert!(BOLT_GAP > 0.0);
 pub struct Gauge {
     pub battery: Option<Battery>,
     pub percent: Printed,
+    pub wifi: Option<NetFace>,
 }
 
 impl Gauge {

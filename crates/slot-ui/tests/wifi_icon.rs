@@ -1,10 +1,24 @@
-use slot_ui::{draw_wifi_icon, wifi_face, Canvas, Draw, Gauge, Printed, TexId, UndoFace};
+use slot_ui::{
+    draw_corners, draw_footer, wifi_face, Canvas, Draw, Gauge, Printed, TexId, UndoFace,
+};
 
-fn tex(out: &[Draw]) -> (f32, f32, f32, f32) {
-    match out {
-        [Draw::Tex { x, y, w, h, .. }] => (*x, *y, *x + *w, *y + *h),
-        _ => panic!("{out:?}"),
+const WIFI: TexId = TexId::from_raw(2);
+
+fn gauge(wifi: bool) -> Gauge {
+    Gauge {
+        battery: None,
+        percent: Printed::new(TexId::from_raw(1), 50),
+        wifi: wifi.then_some((WIFI, 18, 14)),
     }
+}
+
+fn icon(out: &[Draw]) -> Option<(f32, f32, f32, f32)> {
+    out.iter().find_map(|d| match d {
+        Draw::Tex {
+            x, y, w, h, tex, ..
+        } if *tex == WIFI => Some((*x, *y, *x + *w, *y + *h)),
+        _ => None,
+    })
 }
 
 fn ink(f: &UndoFace) -> Vec<[u8; 3]> {
@@ -15,29 +29,47 @@ fn ink(f: &UndoFace) -> Vec<[u8; 3]> {
         .collect()
 }
 
+const ROW_W: f32 = 14.0 + 5.0 + 26.4 + 3.0 + 7.0 + 50.0;
+
 #[test]
-fn it_sits_right_of_the_percent() {
+fn it_sits_right_of_the_percent_in_the_footer() {
     let mut out = Vec::new();
-    let face = (TexId::from_raw(2), 18, 14);
-    draw_wifi_icon(
-        Canvas::FRAMED,
-        Gauge {
-            battery: None,
-            percent: Printed::new(TexId::from_raw(1), 50),
-        },
-        Some(face),
-        &mut out,
-    );
-    let (left, top, _, bottom) = tex(&out);
-    assert!(left > 24.0 + 14.0 + 5.0 + 26.4 + 3.0 + 7.0 + 50.0, "{left}");
+    let clock = Printed::default();
+    draw_footer(Canvas::FRAMED, gauge(true), None, clock, [255; 3], &mut out);
+    let (left, top, _, bottom) = icon(&out).unwrap();
+    assert!(left > 24.0 + ROW_W, "{left}");
     assert!(top > 422.0 && bottom < 480.0, "{top}..{bottom}");
 }
 
 #[test]
-fn nothing_draws_before_the_faces_arrive() {
+fn it_sits_right_of_the_percent_at_the_top() {
     let mut out = Vec::new();
-    draw_wifi_icon(Canvas::FRAMED, Gauge::default(), None, &mut out);
-    assert!(out.is_empty());
+    draw_corners(
+        Canvas::FRAMED,
+        gauge(true),
+        None,
+        Printed::default(),
+        &mut out,
+    );
+    let (left, top, _, bottom) = icon(&out).unwrap();
+    assert!(left > 16.0 + ROW_W && left < 16.0 + ROW_W + 20.0, "{left}");
+    assert!(top > 0.0 && bottom < 40.0, "{top}..{bottom}");
+}
+
+#[test]
+fn no_bar_shows_it_while_wifi_is_down() {
+    let mut out = Vec::new();
+    let clock = Printed::default();
+    draw_corners(Canvas::FRAMED, gauge(false), None, clock, &mut out);
+    draw_footer(
+        Canvas::FRAMED,
+        gauge(false),
+        None,
+        clock,
+        [255; 3],
+        &mut out,
+    );
+    assert_eq!(icon(&out), None);
 }
 
 #[test]

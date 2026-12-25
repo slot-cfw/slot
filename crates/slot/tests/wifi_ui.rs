@@ -191,12 +191,19 @@ fn the_status_bar_follows_the_connection() {
         [face(0), face(1), face(2), face(3)],
         [face(4), face(5), face(6), face(7)],
     ]);
+    a.set_hud_wifi_faces([face(8), face(9), face(10), face(11)]);
     settle(&mut a);
     assert!(!a.wifi_up());
     assert_eq!(wifi_icons(&a), 0);
     join_home(&mut a);
     assert!(a.wifi_up());
     assert_eq!(wifi_icons(&a), 1);
+    a.apply(Action::QuickMenu);
+    frames(&mut a, 2);
+    assert!(matches!(a.phase(), Phase::QuickMenu { .. }));
+    assert_eq!(wifi_icons(&a), 1, "the settings menu's bar has no Wi-Fi");
+    a.apply(Action::QuickMenu);
+    frames(&mut a, 2);
     a.apply(Action::Insert);
     frames(&mut a, 2);
     assert!(!a.wifi_up());
@@ -205,7 +212,7 @@ fn the_status_bar_follows_the_connection() {
 fn wifi_icons(a: &App) -> usize {
     let mut out = Vec::new();
     a.draw(&mut out);
-    let ids: Vec<_> = (900..908).map(slot_ui::TexId::from_raw).collect();
+    let ids: Vec<_> = (900..912).map(slot_ui::TexId::from_raw).collect();
     out.iter()
         .filter(|d| matches!(d, slot_ui::Draw::Tex { tex, .. } if ids.contains(tex)))
         .count()

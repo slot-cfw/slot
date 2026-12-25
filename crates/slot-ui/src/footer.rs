@@ -38,26 +38,21 @@ pub fn draw_footer(
 ) {
     let y = footer_y(canvas) + (HINT_H as f32 - GAUGE_H) / 2.0;
     draw_gauge(FOOTER_MARGIN, y, gauge, bolt, ink, out);
+    let middle = footer_y(canvas) + HINT_H as f32 / 2.0;
+    draw_wifi(FOOTER_MARGIN, middle, gauge, out);
     let x = canvas.w - FOOTER_MARGIN - clock.w as f32;
     draw_printed(x, footer_y(canvas), clock, out);
 }
 
 const WIFI_GAP: f32 = 12.0;
 
-pub fn draw_wifi_icon(
-    canvas: Canvas,
-    gauge: Gauge,
-    face: Option<(TexId, u32, u32)>,
-    out: &mut Vec<Draw>,
-) {
-    let Some((tex, w, h)) = face else {
+fn draw_wifi(left: f32, middle: f32, gauge: Gauge, out: &mut Vec<Draw>) {
+    let Some((tex, w, h)) = gauge.wifi else {
         return;
     };
-    let x = FOOTER_MARGIN + gauge.row_w() + WIFI_GAP;
-    let y = footer_y(canvas) + (HINT_H as f32 - h as f32) / 2.0;
     out.push(Draw::Tex {
-        x: x.round(),
-        y: y.round(),
+        x: (left + gauge.row_w() + WIFI_GAP).round(),
+        y: (middle - h as f32 / 2.0).round(),
         w: w as f32,
         h: h as f32,
         tex,
@@ -74,6 +69,7 @@ pub fn draw_corners(
 ) {
     let y = (PLATE_H - GAUGE_H) / 2.0;
     draw_gauge(CORNER_MARGIN, y, gauge, bolt, HUD_INK, out);
+    draw_wifi(CORNER_MARGIN, PLATE_H / 2.0, gauge, out);
     let x = canvas.w - CORNER_MARGIN - clock.w as f32;
     draw_printed(x, (PLATE_H - HINT_H as f32) / 2.0, clock, out);
 }

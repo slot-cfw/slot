@@ -827,6 +827,11 @@ impl Frontend {
             })
         });
         self.session.app_mut().set_wifi_faces(wifi);
+        let hud_wifi = [0, 1, 2, 3].map(|bars| {
+            let f = slot_ui::wifi_face(bars, slot_ui::HUD_INK);
+            (compositor.create_texture(f.w, f.h, &f.rgba), f.w, f.h)
+        });
+        self.session.app_mut().set_hud_wifi_faces(hud_wifi);
         self.look = Some(ShelfLook {
             slot,
             ds_slot,
