@@ -406,7 +406,7 @@ fn the_konkr_about_screen_wears_its_own_plate() {
 
 struct Shelf {
     apps: Vec<slot::apps::Launchable>,
-    launched: std::sync::Arc<std::sync::Mutex<Vec<slot::apps::Target>>>,
+    launched: std::sync::Arc<std::sync::Mutex<Vec<slot::apps::Launchable>>>,
 }
 
 impl slot::apps::Launcher for Shelf {
@@ -416,8 +416,8 @@ impl slot::apps::Launcher for Shelf {
     fn installed(&self) -> Vec<slot::apps::Launchable> {
         self.apps.clone()
     }
-    fn launch(&self, target: &slot::apps::Target) {
-        self.launched.lock().unwrap().push(target.clone());
+    fn launch(&self, app: &slot::apps::Launchable) {
+        self.launched.lock().unwrap().push(app.clone());
     }
 }
 
@@ -429,7 +429,7 @@ fn launchable(label: &str, package: &str) -> slot::apps::Launchable {
     }
 }
 
-type Launched = std::sync::Arc<std::sync::Mutex<Vec<slot::apps::Target>>>;
+type Launched = std::sync::Arc<std::sync::Mutex<Vec<slot::apps::Launchable>>>;
 
 fn on_the_shelf() -> (tempfile::TempDir, App) {
     let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
@@ -473,7 +473,7 @@ fn open_apps(a: &mut App) {
     press(a, slot_input::Btn::A);
     assert!(matches!(a.phase(), Phase::Apps { .. }), "{:?}", a.phase());
     let began = std::time::Instant::now();
-    while a.network_screen().unwrap().lines.len() == 1 && began.elapsed().as_secs() < 5 {
+    while a.network_screen().unwrap().lines.is_empty() && began.elapsed().as_secs() < 5 {
         a.tick_ms(a.now() + 1);
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
@@ -512,7 +512,7 @@ fn the_handhelds_have_no_apps_page() {
 }
 
 #[test]
-fn apps_list_settings_first_then_every_app_by_name() {
+fn apps_list_every_app_by_name() {
     let (_d, mut a, _) = android_with_apps(&[
         ("YouTube", "com.google.android.youtube"),
         ("slot.", "cfw.slot"),
@@ -520,10 +520,7 @@ fn apps_list_settings_first_then_every_app_by_name() {
         ("Files", "com.android.documentsui"),
     ]);
     open_apps(&mut a);
-    assert_eq!(
-        shown_labels(&a),
-        ["Android Settings", "chrome", "Files", "YouTube"]
-    );
+    assert_eq!(shown_labels(&a), ["chrome", "Files", "YouTube"]);
     assert_eq!(a.network_action(), Some("Open"));
 }
 
@@ -534,16 +531,11 @@ fn a_launches_the_picked_app() {
         ("Chrome", "com.android.chrome"),
     ]);
     open_apps(&mut a);
-    press(&mut a, slot_input::Btn::A);
-    press(&mut a, slot_input::Btn::Down);
     press(&mut a, slot_input::Btn::Down);
     press(&mut a, slot_input::Btn::A);
     assert_eq!(
         *launched.lock().unwrap(),
-        [
-            slot::apps::Target::Settings,
-            slot::apps::Target::App(launchable("Files", "com.android.documentsui")),
-        ]
+        [launchable("Files", "com.android.documentsui")]
     );
 }
 
@@ -573,6 +565,128 @@ fn a_long_app_list_scrolls_to_the_pick() {
     assert!((start..start + len).contains(&35));
     press(&mut a, slot_input::Btn::Up);
     assert_eq!(a.network_screen().unwrap().selected, 34);
+}
+
+fn three_apps() -> (tempfile::TempDir, App, Launched) {
+    let (d, mut a, launched) = android_with_apps(&[
+        ("Chrome", "c.chrome"),
+        ("Files", "c.files"),
+        ("Maps", "c.maps"),
+    ]);
+    open_apps(&mut a);
+    (d, a, launched)
+}
+
+fn checks(a: &App) -> Vec<Option<bool>> {
+    let lines = a.network_screen().unwrap().lines;
+    lines.into_iter().map(|l| l.check).collect()
+}
+
+#[test]
+fn select_shows_every_app_with_a_checkbox_and_hides_the_unchecked() {
+    use slot_input::Btn;
+    let (_d, mut a, launched) = three_apps();
+    assert_eq!(checks(&a), [None; 3]);
+    press(&mut a, Btn::Select);
+    assert_eq!(checks(&a), [Some(true); 3]);
+    press(&mut a, Btn::Down);
+    assert_eq!(a.network_action(), Some("Hide"));
+    press(&mut a, Btn::A);
+    assert_eq!(a.network_action(), Some("Show"));
+    assert_eq!(checks(&a), [Some(true), Some(false), Some(true)]);
+    assert!(
+        launched.lock().unwrap().is_empty(),
+        "a check opened the app"
+    );
+    press(&mut a, Btn::Select);
+    assert_eq!(shown_labels(&a), ["Chrome", "Maps"]);
+    assert_eq!(checks(&a), [None; 2]);
+    press(&mut a, Btn::A);
+    assert_eq!(*launched.lock().unwrap(), [launchable("Maps", "c.maps")]);
+    press(&mut a, Btn::Select);
+    assert_eq!(shown_labels(&a), ["Chrome", "Files", "Maps"]);
+    assert_eq!(a.network_screen().unwrap().selected, 2);
+    press(&mut a, Btn::Up);
+    press(&mut a, Btn::A);
+    press(&mut a, Btn::B);
+    assert_eq!(shown_labels(&a), ["Chrome", "Files", "Maps"]);
+    assert_eq!(a.network_screen().unwrap().selected, 1);
+}
+
+#[test]
+fn hidden_apps_stay_hidden_and_a_new_app_shows() {
+    use slot_input::Btn;
+    let (_d, mut a, launched) = three_apps();
+    press(&mut a, Btn::Select);
+    press(&mut a, Btn::A);
+    press(&mut a, Btn::Select);
+    press(&mut a, Btn::B);
+    assert_eq!(a.quick_menu(), Some(slot_ui::QuickRow::Apps));
+    press(&mut a, Btn::B);
+    let mut b = App::boot(_d.path());
+    b.use_system_clock(None);
+    b.set_on_android(true);
+    b.set_launcher(std::sync::Arc::new(Shelf {
+        apps: [
+            ("Chrome", "c.chrome"),
+            ("Files", "c.files"),
+            ("New", "c.new"),
+        ]
+        .map(|(l, p)| launchable(l, p))
+        .to_vec(),
+        launched,
+    }));
+    open_apps(&mut b);
+    assert_eq!(shown_labels(&b), ["Files", "New"]);
+}
+
+#[test]
+fn hiding_every_app_says_how_to_get_them_back() {
+    use slot_input::Btn;
+    let (_d, mut a, launched) = three_apps();
+    press(&mut a, Btn::Select);
+    for _ in 0..3 {
+        press(&mut a, Btn::A);
+        press(&mut a, Btn::Down);
+    }
+    press(&mut a, Btn::Select);
+    let screen = a.network_screen().unwrap();
+    assert!(screen.lines.is_empty());
+    assert_eq!(screen.message, Some(slot::apps::NONE_SHOWN));
+    assert_eq!(a.network_action(), None);
+    for btn in [Btn::Up, Btn::Down, Btn::A] {
+        press(&mut a, btn);
+    }
+    assert!(launched.lock().unwrap().is_empty());
+    press(&mut a, Btn::Select);
+    assert_eq!(checks(&a), [Some(false); 3]);
+}
+
+#[test]
+fn holding_down_keeps_scrolling_the_apps() {
+    let names: Vec<(String, String)> = (0..40)
+        .map(|i| (format!("App {i:02}"), format!("com.example.app{i:02}")))
+        .collect();
+    let apps: Vec<(&str, &str)> = names.iter().map(|(l, p)| (&l[..], &p[..])).collect();
+    let (_d, mut a, _) = android_with_apps(&apps);
+    open_apps(&mut a);
+    let at = |a: &App| a.network_screen().unwrap().selected;
+    let run = |a: &mut App| {
+        for _ in 0..60 {
+            a.tick_ms(a.now() + 16);
+        }
+    };
+    a.apply(Action::GbaDown(slot_input::Btn::Down));
+    assert_eq!(at(&a), 1);
+    run(&mut a);
+    let held = at(&a);
+    assert!(held > 3, "a held down only reached {held}");
+    a.apply(Action::GbaUp(slot_input::Btn::Down));
+    run(&mut a);
+    assert_eq!(at(&a), held, "it kept scrolling after the release");
+    a.apply(Action::GbaDown(slot_input::Btn::Up));
+    run(&mut a);
+    assert!(at(&a) < held - 1, "a held up did not repeat");
 }
 
 fn settle(a: &mut App, ms: u128, until: impl Fn(&App) -> bool) -> bool {
@@ -631,7 +745,7 @@ fn save_png(name: &str, panel: (u32, u32), frame: &[u8]) {
 }
 
 #[cfg(target_os = "macos")]
-fn render_apps(count: usize, down: usize) -> Option<Vec<u8>> {
+fn render_apps(count: usize, down: usize, choosing: bool, hide: usize) -> Option<Vec<u8>> {
     use slot_gfx::{Compositor, HeadlessSurface};
     let panel = (960, 640);
     let surface = HeadlessSurface::new().ok()?;
@@ -676,6 +790,16 @@ fn render_apps(count: usize, down: usize) -> Option<Vec<u8>> {
         f.app_mut().update(1.0 / 60.0);
     }
     open_apps(f.app_mut());
+    if choosing || hide > 0 {
+        press(f.app_mut(), slot_input::Btn::Select);
+    }
+    for _ in 0..hide {
+        press(f.app_mut(), slot_input::Btn::A);
+        press(f.app_mut(), slot_input::Btn::Down);
+    }
+    if !choosing && hide > 0 {
+        press(f.app_mut(), slot_input::Btn::Select);
+    }
     for _ in 0..down {
         press(f.app_mut(), slot_input::Btn::Down);
     }
@@ -684,21 +808,28 @@ fn render_apps(count: usize, down: usize) -> Option<Vec<u8>> {
         f.compose(&mut c);
     }
     let frame = c.read_window(panel);
-    save_png(&format!("apps-{count}-down-{down}"), panel, &frame);
+    save_png(
+        &format!("apps-{count}-{down}-{choosing}-{hide}"),
+        panel,
+        &frame,
+    );
     Some(frame)
 }
 
 #[cfg(target_os = "macos")]
 #[test]
 fn the_apps_page_draws_its_rows() {
-    let Some(short) = render_apps(4, 1) else {
+    let Some(short) = render_apps(4, 1, false, 0) else {
         return;
     };
-    let Some(long) = render_apps(16, 12) else {
+    let Some(long) = render_apps(16, 12, false, 0) else {
         return;
     };
     assert!(short.iter().any(|&b| b != 0));
     assert!(short != long, "the long list drew the short one");
+    let choosing = render_apps(8, 1, true, 2).unwrap();
+    let none = render_apps(4, 0, false, 4).unwrap();
+    assert!(choosing != none, "the checkbox list drew the empty one");
 }
 
 #[cfg(target_os = "macos")]

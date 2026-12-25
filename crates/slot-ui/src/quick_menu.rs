@@ -980,6 +980,10 @@ pub fn quick_legend_faces(ink: [u8; 3]) -> [UndoFace; 8] {
     ]
 }
 
+pub fn select_legend_face(ink: [u8; 3], word: &str) -> UndoFace {
+    with_hint(button_face(ButtonLegend::Select), word, Some(ink), true)
+}
+
 pub fn picking_legend_faces(ink: [u8; 3]) -> [UndoFace; 8] {
     let hint = Some(ink);
     [

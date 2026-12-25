@@ -34,6 +34,7 @@ pub struct Line {
     pub value: Option<String>,
     pub lock: bool,
     pub bars: Option<u8>,
+    pub check: Option<bool>,
 }
 
 impl Line {
@@ -43,6 +44,7 @@ impl Line {
             value,
             lock: false,
             bars: None,
+            check: None,
         }
     }
 }
@@ -157,6 +159,7 @@ pub fn list_line(row: &NetRow, snap: &Snapshot) -> Line {
             value: None,
             lock: n.secured,
             bars: Some(signal_bars(n.signal)),
+            check: None,
         },
         NetRow::Other => Line::plain(OTHER_NETWORK, None),
         NetRow::Scan => Line::plain(SCAN_NETWORKS, None),

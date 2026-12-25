@@ -19,12 +19,14 @@ pub struct NetLine {
     pub value: Option<[NetFace; 2]>,
     pub lock: bool,
     pub bars: Option<u8>,
+    pub check: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NetIcons {
     pub bars: [[NetFace; 2]; 4],
     pub lock: [NetFace; 2],
+    pub check: [[NetFace; 2]; 2],
 }
 
 pub struct NetworkList<'a> {
@@ -100,6 +102,52 @@ pub fn net_lock_face(lit: bool) -> UndoFace {
     glyph_face(LOCK, NET_ICON_PX, &NET_GLYPHS, ink)
 }
 
+const CHECK_PX: u32 = 28;
+const CHECK_RADIUS: f32 = 6.0;
+const CHECK_LINE: f32 = 2.5;
+const CHECK_STROKE: f32 = 1.9;
+const CHECK_MARK: [(f32, f32); 3] = [(7.5, 14.5), (12.0, 19.0), (20.5, 9.5)];
+
+fn from_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let along = ((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy);
+    let t = along.clamp(0.0, 1.0);
+    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
+}
+
+pub fn check_box_face(checked: bool, lit: bool) -> UndoFace {
+    let ink = if lit { MENU_INK } else { DIM_INK };
+    let half = CHECK_PX as f32 / 2.0;
+    let mut rgba = Vec::with_capacity((CHECK_PX * CHECK_PX * 4) as usize);
+    for y in 0..CHECK_PX {
+        for x in 0..CHECK_PX {
+            let p = (x as f32 + 0.5, y as f32 + 0.5);
+            let q = (
+                (p.0 - half).abs() - (half - CHECK_RADIUS),
+                (p.1 - half).abs() - (half - CHECK_RADIUS),
+            );
+            let inside = CHECK_RADIUS - q.0.max(0.0).hypot(q.1.max(0.0)) - q.0.max(q.1).min(0.0);
+            let mut cover = inside.clamp(0.0, 1.0);
+            if checked {
+                let mark = from_segment(p, CHECK_MARK[0], CHECK_MARK[1]).min(from_segment(
+                    p,
+                    CHECK_MARK[1],
+                    CHECK_MARK[2],
+                ));
+                cover *= (mark - CHECK_STROKE + 0.5).clamp(0.0, 1.0);
+            } else {
+                cover *= (CHECK_LINE + 1.0 - inside).clamp(0.0, 1.0);
+            }
+            rgba.extend([ink[0], ink[1], ink[2], (cover * 255.0) as u8]);
+        }
+    }
+    UndoFace {
+        rgba,
+        w: CHECK_PX,
+        h: CHECK_PX,
+    }
+}
+
 fn icon_size() -> (f32, f32) {
     frame().map_or((0.0, 0.0), |f| (f.w as f32, f.h as f32))
 }
@@ -168,6 +216,12 @@ impl NetworkList<'_> {
             if let (true, Some(icons)) = (line.lock, self.icons) {
                 let [x, gy, _, _] = lock_rect(self.canvas, top);
                 push(out, icons.lock[lit as usize], x, gy);
+                end = x;
+            }
+            if let (Some(check), Some(icons)) = (line.check, self.icons) {
+                let face = icons.check[check as usize][lit as usize];
+                let x = right - face.1 as f32;
+                push(out, face, x, glyph_top(top, face.2 as f32));
                 end = x;
             }
             if let Some(value) = line.value {

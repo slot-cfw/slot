@@ -451,6 +451,7 @@ pub enum Phase {
     },
     Apps {
         at: usize,
+        choosing: bool,
     },
 }
 
@@ -489,6 +490,10 @@ pub struct NetLegends {
     pub retry: [(TexId, u32); 2],
     pub disconnect: [(TexId, u32); 2],
     pub forget: [(TexId, u32); 2],
+    pub edit: [(TexId, u32); 2],
+    pub done: [(TexId, u32); 2],
+    pub show: [(TexId, u32); 2],
+    pub hide: [(TexId, u32); 2],
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -1525,7 +1530,7 @@ impl App {
         }
         match self.phase {
             Phase::SetClock { .. } => true,
-            Phase::QuickMenu { .. } => vertical,
+            Phase::QuickMenu { .. } | Phase::Apps { .. } => vertical,
             Phase::Shelf => vertical && self.core_picker.is_none(),
             Phase::Polaroids { .. } if self.guide.is_some() => true,
             Phase::Polaroids { .. } => match self.shot_viewer.as_ref().map(ShotViewer::mode) {
@@ -4780,7 +4785,7 @@ impl App {
             Phase::NetworkScan { .. } => self.network_scan_input(action),
             Phase::NetworkPage { .. } => self.network_page_input(action),
             Phase::RommPair => self.pair_input(action),
-            Phase::Apps { at } => self.apps_input(at, action),
+            Phase::Apps { at, choosing } => self.apps_input(at, choosing, action),
             _ => {}
         }
     }
@@ -11817,33 +11822,58 @@ impl App {
         self.apps.set_launcher(launcher);
     }
 
-    pub fn app_targets(&self) -> Vec<crate::apps::Target> {
-        self.apps.targets()
-    }
-
     fn open_apps(&mut self) {
+        if let Some(root) = &self.root {
+            self.apps.read_hidden(root);
+        }
         self.apps.ask();
-        self.phase = Phase::Apps { at: 0 };
+        self.phase = Phase::Apps {
+            at: 0,
+            choosing: false,
+        };
     }
 
-    fn apps_input(&mut self, at: usize, action: Action) {
-        let targets = self.apps.targets();
-        let n = targets.len();
-        let at = at.min(n - 1);
+    fn apps_input(&mut self, at: usize, choosing: bool, action: Action) {
+        let n = self.apps.rows(choosing).len();
+        let at = at.min(n.saturating_sub(1));
+        let swapped = |apps: &crate::apps::Apps| Phase::Apps {
+            at: apps.swapped_at(at, choosing),
+            choosing: !choosing,
+        };
         self.phase = match action {
-            Action::GbaDown(Btn::Up) => Phase::Apps {
-                at: (at + n - 1) % n,
-            },
-            Action::GbaDown(Btn::Down) => Phase::Apps { at: (at + 1) % n },
-            Action::GbaDown(Btn::A) => {
-                self.apps.launch(&targets[at]);
-                return;
-            }
+            Action::GbaDown(Btn::Select) => swapped(&self.apps),
+            Action::GbaDown(Btn::B) if choosing => swapped(&self.apps),
             Action::GbaDown(Btn::B) | Action::QuickMenu => Phase::QuickMenu {
                 row: QuickRow::Apps,
             },
+            Action::GbaDown(Btn::Up) if n > 0 => Phase::Apps {
+                at: (at + n - 1) % n,
+                choosing,
+            },
+            Action::GbaDown(Btn::Down) if n > 0 => Phase::Apps {
+                at: (at + 1) % n,
+                choosing,
+            },
+            Action::GbaDown(Btn::A) if choosing => return self.toggle_app(at),
+            Action::GbaDown(Btn::A) => {
+                if let Some(app) = self.apps.rows(false).get(at) {
+                    self.apps.launch(app);
+                }
+                return;
+            }
             _ => return,
         };
+    }
+
+    fn toggle_app(&mut self, at: usize) {
+        let Some(root) = &self.root else {
+            return;
+        };
+        let written = self.apps.toggle(at, root);
+        if let Err(e) = &written {
+            eprintln!("slot: hidden_apps.txt: {e}");
+        }
+        self.card_writes.wrote("hidden_apps.txt", &written);
     }
 
     pub fn rescan_library(&mut self) {
@@ -12530,22 +12560,23 @@ impl App {
                     message: None,
                 })
             }
-            Phase::Apps { at } => {
+            Phase::Apps { at, choosing } => {
                 let lines: Vec<crate::networks::Line> = self
                     .apps
-                    .targets()
-                    .iter()
-                    .map(|t| crate::networks::Line {
-                        label: t.label().to_string(),
+                    .rows(*choosing)
+                    .into_iter()
+                    .map(|app| crate::networks::Line {
+                        label: app.label.clone(),
                         value: None,
                         lock: false,
                         bars: None,
+                        check: choosing.then(|| self.apps.is_shown(app)),
                     })
                     .collect();
                 Some(NetScreen {
-                    selected: (*at).min(lines.len() - 1),
+                    selected: (*at).min(lines.len().saturating_sub(1)),
                     lines,
-                    message: None,
+                    message: self.apps.message().filter(|_| !choosing),
                 })
             }
             _ => None,
@@ -12580,7 +12611,15 @@ impl App {
                     PageRow::Forget => Some("Forget"),
                 }
             }
-            Phase::Apps { .. } => Some("Open"),
+            Phase::Apps { at, choosing } => {
+                let rows = self.apps.rows(*choosing);
+                let app = rows.get((*at).min(rows.len().saturating_sub(1)))?;
+                Some(match (choosing, self.apps.is_shown(app)) {
+                    (false, _) => "Open",
+                    (true, true) => "Hide",
+                    (true, false) => "Show",
+                })
+            }
             _ => None,
         }
     }
@@ -12652,7 +12691,12 @@ impl App {
             canvas: self.canvas(),
         }
         .draw(out);
-        draw_empty_slot(self.canvas(), self.slot_faces, out);
+        match self.phase {
+            Phase::Apps { .. } => {
+                slot_ui::draw_plugged_slot(self.canvas(), self.plugged_face, 1.0, out)
+            }
+            _ => draw_empty_slot(self.canvas(), self.slot_faces, out),
+        }
         let Some(faces) = &self.quick_menu_faces else {
             return;
         };
@@ -12666,7 +12710,6 @@ impl App {
             "Cancel" => net.map_or(back, |n| n.cancel[light as usize]),
             _ => back,
         };
-        self.draw_side_legend(left, false, self.legend_y(), out);
         let right = match self.network_action() {
             Some("Open") => Some(open),
             Some("Change") => Some(change),
@@ -12675,8 +12718,18 @@ impl App {
             Some("Connect") => net.map(|n| n.connect[light as usize]),
             Some("Disconnect") => net.map(|n| n.disconnect[light as usize]),
             Some("Forget") => net.map(|n| n.forget[light as usize]),
+            Some("Show") => net.map(|n| n.show[light as usize]),
+            Some("Hide") => net.map(|n| n.hide[light as usize]),
             _ => None,
         };
+        if let (Phase::Apps { choosing, .. }, Some(net), Some(right)) = (&self.phase, net, right) {
+            let legends = match choosing {
+                true => vec![net.done[light as usize], right],
+                false => vec![back, net.edit[light as usize], right],
+            };
+            return self.draw_spread_legends(&legends, self.legend_y(), 1.0, out);
+        }
+        self.draw_side_legend(left, false, self.legend_y(), out);
         if let Some(right) = right {
             self.draw_side_legend(right, true, self.legend_y(), out);
         }

@@ -269,7 +269,6 @@ pub fn online_check(app: &AndroidApp) -> Option<OnlineCheck> {
 
 const ACTION_MAIN: &str = "android.intent.action.MAIN";
 const CATEGORY_LAUNCHER: &str = "android.intent.category.LAUNCHER";
-const ACTION_SETTINGS: &str = "android.settings.SETTINGS";
 const FLAG_ACTIVITY_NEW_TASK: i32 = 0x1000_0000;
 const FLAG_ACTIVITY_RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
 
@@ -378,23 +377,17 @@ fn installed_apps(
 fn start(
     env: &mut jni::JNIEnv,
     activity: &JObject,
-    target: &slot::apps::Target,
+    app: &slot::apps::Launchable,
 ) -> jni::errors::Result<()> {
-    let intent = match target {
-        slot::apps::Target::Settings => action_intent(env, ACTION_SETTINGS)?,
-        slot::apps::Target::App(app) => {
-            let intent = launcher_intent(env)?;
-            let package = env.new_string(&app.package)?;
-            let class = env.new_string(&app.activity)?;
-            env.call_method(
-                &intent,
-                "setClassName",
-                "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
-                &[(&package).into(), (&class).into()],
-            )?;
-            intent
-        }
-    };
+    let intent = launcher_intent(env)?;
+    let package = env.new_string(&app.package)?;
+    let class = env.new_string(&app.activity)?;
+    env.call_method(
+        &intent,
+        "setClassName",
+        "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+        &[(&package).into(), (&class).into()],
+    )?;
     env.call_method(
         &intent,
         "addFlags",
@@ -455,7 +448,7 @@ impl slot::apps::Launcher for AndroidLauncher {
         self.with_env(installed_apps).unwrap_or_default()
     }
 
-    fn launch(&self, target: &slot::apps::Target) {
-        self.with_env(|env, activity| start(env, activity, target));
+    fn launch(&self, app: &slot::apps::Launchable) {
+        self.with_env(|env, activity| start(env, activity, app));
     }
 }

@@ -139,6 +139,7 @@ fn line(label: &str, value: Option<&str>, lock: bool, bars: Option<u8>) -> Line 
         value: value.map(str::to_string),
         lock,
         bars,
+        check: None,
     }
 }
 
