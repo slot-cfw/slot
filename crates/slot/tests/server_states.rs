@@ -134,8 +134,8 @@ fn delete_removes_state_and_thumb() {
     let (status, body) = call(p, "DELETE", &format!("/api/games/GBA/0/states/mgba/{A}"));
     assert_eq!(status, 200, "{body}");
     let dir = d.path().join("States/GBA/mgba/Alpha");
-    assert!(!dir.join(format!("{A}.state")).exists());
-    assert!(!dir.join(format!("{A}.png")).exists());
+    assert!(!dir.join(format!("0_{A}.state")).exists());
+    assert!(!dir.join(format!("0_{A}.png")).exists());
     assert_eq!(
         call(p, "DELETE", &format!("/api/games/GBA/0/states/mgba/{A}")).0,
         404
@@ -190,7 +190,7 @@ fn symlinked_stem_dir_is_not_followed() {
     let (d, server) = start();
     library(d.path());
     let outside = tempfile::tempdir().unwrap();
-    std::fs::write(outside.path().join(format!("{A}.state")), b"secret").unwrap();
+    std::fs::write(outside.path().join(format!("0_{A}.state")), b"secret").unwrap();
     std::fs::write(outside.path().join("resume.state"), b"secret").unwrap();
     let parent = d.path().join("States/GBA/mgba");
     std::fs::create_dir_all(&parent).unwrap();
@@ -210,7 +210,7 @@ fn symlinked_stem_dir_is_not_followed() {
         call(p, "DELETE", "/api/games/GBA/0/states/mgba/resume").0,
         403
     );
-    assert!(outside.path().join(format!("{A}.state")).exists());
+    assert!(outside.path().join(format!("0_{A}.state")).exists());
     assert!(outside.path().join("resume.state").exists());
     server.stop();
 }

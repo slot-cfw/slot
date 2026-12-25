@@ -6,9 +6,10 @@ use slot_ui::{hint_face, hint_width, Gauge, Polaroids, Printed, DOT, HINT_H, LEG
 
 fn entry(stamp: &str) -> StateEntry {
     StateEntry {
+        slot: 0,
         stamp: stamp.to_string(),
-        state: Path::new("/nonexistent").join(format!("{stamp}.state")),
-        thumb: Path::new("/nonexistent").join(format!("{stamp}.png")),
+        state: Path::new("/nonexistent").join(format!("0_{stamp}.state")),
+        thumb: Path::new("/nonexistent").join(format!("0_{stamp}.png")),
     }
 }
 

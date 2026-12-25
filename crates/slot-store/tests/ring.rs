@@ -101,7 +101,7 @@ fn read_of_an_entry_with_no_thumbnail_is_the_state_and_nothing_else() {
     r.push(&[1u8; 8], b"png", "2026-08-09_00-00-01").unwrap();
     std::fs::remove_file(
         d.path()
-            .join("States/GBA/mgba/Emerald/2026-08-09_00-00-01.png"),
+            .join("States/GBA/mgba/Emerald/0_2026-08-09_00-00-01.png"),
     )
     .unwrap();
     let (state, thumb) = r.read("2026-08-09_00-00-01").unwrap();
@@ -254,4 +254,138 @@ fn a_second_retirement_in_the_same_second_does_not_overwrite_the_first() {
     assert_ne!(first, second, "the second retirement took the same name");
     assert_eq!(std::fs::read(&first).unwrap(), [1u8; 8], "the first went");
     assert_eq!(std::fs::read(&second).unwrap(), [2u8; 8]);
+}
+
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn states_are_named_by_slot_and_time() {
+    let d = tempdir().unwrap();
+    let r = StateRing::new(d.path(), Platform::Gba, Core::Mgba, "Emerald");
+    r.push(b"a", b"png", "2026-08-09_00-00-01").unwrap();
+    r.push(b"b", b"png", "2026-08-09_00-00-02").unwrap();
+    assert_eq!(
+        names(&d.path().join("States/GBA/mgba/Emerald")),
+        [
+            "0_2026-08-09_00-00-01.png",
+            "0_2026-08-09_00-00-01.state",
+            "1_2026-08-09_00-00-02.png",
+            "1_2026-08-09_00-00-02.state",
+        ]
+    );
+    let l = r.list().unwrap();
+    assert_eq!((l[0].slot, l[1].slot), (1, 0));
+}
+
+#[test]
+fn a_full_ring_reuses_the_oldest_slot() {
+    let d = tempdir().unwrap();
+    let r = StateRing::new(d.path(), Platform::Gba, Core::Mgba, "Emerald");
+    for i in 0..RING_MAX {
+        r.push(&[i as u8], b"png", &format!("2026-08-09_00-00-{i:02}"))
+            .unwrap();
+    }
+    r.remove("2026-08-09_00-00-03").unwrap();
+    r.push(b"gap", b"png", "2026-08-09_00-01-00").unwrap();
+    assert_eq!(r.find("2026-08-09_00-01-00").unwrap().slot, 3);
+    r.push(b"full", b"png", "2026-08-09_00-02-00").unwrap();
+    let l = r.list().unwrap();
+    assert_eq!(l.len(), RING_MAX);
+    assert_eq!(l[0].slot, 0, "the newest did not take the oldest slot");
+    assert!(r.find("2026-08-09_00-00-00").is_err());
+    let mut slots: Vec<usize> = l.iter().map(|e| e.slot).collect();
+    slots.sort();
+    assert_eq!(slots, (0..RING_MAX).collect::<Vec<_>>());
+}
+
+#[test]
+fn old_names_are_backed_up_then_renamed() {
+    let d = tempdir().unwrap();
+    let dir = d.path().join("States/GBA/mgba/Emerald");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (stamp, body) in [
+        ("2026-08-09_00-00-02", "two"),
+        ("2026-08-09_00-00-01", "one"),
+    ] {
+        std::fs::write(dir.join(format!("{stamp}.state")), body).unwrap();
+        std::fs::write(dir.join(format!("{stamp}.png")), format!("{body} png")).unwrap();
+    }
+    std::fs::write(dir.join("resume.state"), b"resume").unwrap();
+    std::fs::write(dir.join("resume-refused-2026-08-09_00-00-03.state"), b"no").unwrap();
+
+    assert_eq!(slot_store::migrate_state_names(d.path()).unwrap(), 2);
+
+    assert_eq!(
+        names(&dir),
+        [
+            "0_2026-08-09_00-00-01.png",
+            "0_2026-08-09_00-00-01.state",
+            "1_2026-08-09_00-00-02.png",
+            "1_2026-08-09_00-00-02.state",
+            "resume-refused-2026-08-09_00-00-03.state",
+            "resume.state",
+        ]
+    );
+    assert_eq!(
+        std::fs::read(dir.join("1_2026-08-09_00-00-02.state")).unwrap(),
+        b"two"
+    );
+    let backup = d.path().join("Backup/States/GBA/mgba/Emerald");
+    assert_eq!(
+        names(&backup),
+        [
+            "2026-08-09_00-00-01.png",
+            "2026-08-09_00-00-01.state",
+            "2026-08-09_00-00-02.png",
+            "2026-08-09_00-00-02.state",
+            "resume-refused-2026-08-09_00-00-03.state",
+            "resume.state",
+        ]
+    );
+    assert_eq!(
+        std::fs::read(backup.join("2026-08-09_00-00-01.state")).unwrap(),
+        b"one"
+    );
+
+    assert_eq!(slot_store::migrate_state_names(d.path()).unwrap(), 0);
+}
+
+#[test]
+fn nothing_is_backed_up_when_nothing_needs_renaming() {
+    let d = tempdir().unwrap();
+    let r = StateRing::new(d.path(), Platform::Gba, Core::Mgba, "Emerald");
+    r.push(b"a", b"png", "2026-08-09_00-00-01").unwrap();
+    assert_eq!(slot_store::migrate_state_names(d.path()).unwrap(), 0);
+    assert!(!d.path().join("Backup").exists());
+}
+
+#[test]
+fn renaming_fills_free_slots_and_keeps_the_newest() {
+    let d = tempdir().unwrap();
+    let r = StateRing::new(d.path(), Platform::Gb, Core::Gambatte, "Tetris");
+    for i in 0..8 {
+        r.push(b"new", b"png", &format!("2026-08-10_00-00-{i:02}"))
+            .unwrap();
+    }
+    let dir = d.path().join("States/GB/gambatte/Tetris");
+    for i in 0..3 {
+        std::fs::write(dir.join(format!("2026-08-09_00-00-{i:02}.state")), b"old").unwrap();
+    }
+    assert_eq!(slot_store::migrate_state_names(d.path()).unwrap(), 2);
+    let l = r.list().unwrap();
+    assert_eq!(l.len(), RING_MAX);
+    assert_eq!(r.find("2026-08-09_00-00-01").unwrap().slot, 8);
+    assert_eq!(r.find("2026-08-09_00-00-02").unwrap().slot, 9);
+    assert!(!dir.join("2026-08-09_00-00-00.state").exists());
+    assert!(d
+        .path()
+        .join("Backup/States/GB/gambatte/Tetris/2026-08-09_00-00-00.state")
+        .exists());
 }

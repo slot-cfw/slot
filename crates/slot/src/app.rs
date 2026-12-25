@@ -1297,6 +1297,11 @@ impl App {
 
     pub fn boot_marked(root: &Path, loading: Option<LoadingMark>) -> Self {
         crate::root::ensure(root);
+        match slot_store::migrate_state_names(root) {
+            Ok(0) => {}
+            Ok(n) => eprintln!("slot: renamed {n} save states to slot names"),
+            Err(e) => eprintln!("slot: state rename: {e}"),
+        }
         crate::server::sweep_names(root);
         slot_store::header_index::load(root);
         crate::boot_time::mark("root");

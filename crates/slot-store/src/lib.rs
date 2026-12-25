@@ -53,7 +53,7 @@ pub use guides::{
 pub use nds_header::{read_banner, NdsBanner};
 pub use overlay::{overlay_entries, OverlayEntry, OverlayPart};
 pub use platform::Platform;
-pub use ring::{is_stamp, StateEntry, StateRing, RING_MAX};
+pub use ring::{is_stamp, migrate_state_names, StateEntry, StateRing, BACKUP_DIR, RING_MAX};
 pub use scan::{
     card_name_fault, clean_label, folded, games_dir, initial, is_hidden, label_tags, listing, scan,
     scan_platform, sort_key, CardNameFault, Cart, StoreError,

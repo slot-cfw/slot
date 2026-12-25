@@ -54,6 +54,12 @@ fn listing(root: &Path, cart: &Cart) -> Reply {
     Reply::json(json!({ "cores": cores }))
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 fn known(ring: &StateRing, stamp: &str) -> bool {
     if stamp == RESUME {
         return ring.has_resume();
@@ -125,10 +131,11 @@ pub fn states(root: &Path, cart: &Cart, req: &Request) -> Reply {
             Err(r) => r,
         };
     }
-    let name = if thumb {
-        format!("{stamp}.png")
-    } else {
-        format!("{stamp}.state")
+    let name = match (resume, ring.find(stamp)) {
+        (true, _) => "resume.state".to_string(),
+        (false, Ok(e)) if thumb => file_name(&e.thumb),
+        (false, Ok(e)) => file_name(&e.state),
+        (false, Err(_)) => return Reply::error(404, "not found"),
     };
     match file_in(root, cart, core, &name) {
         Ok(p) if p.is_file() => Reply::file(p),

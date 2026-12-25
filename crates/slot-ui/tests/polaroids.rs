@@ -8,9 +8,10 @@ use slot_ui::{
 
 fn entry(dir: &Path, stamp: &str) -> StateEntry {
     StateEntry {
+        slot: 0,
         stamp: stamp.to_string(),
-        state: dir.join(format!("{stamp}.state")),
-        thumb: dir.join(format!("{stamp}.png")),
+        state: dir.join(format!("0_{stamp}.state")),
+        thumb: dir.join(format!("0_{stamp}.png")),
     }
 }
 

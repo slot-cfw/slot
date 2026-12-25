@@ -380,3 +380,27 @@ fn seating_a_cart_preserves_the_levels_already_in_the_file() {
     let s = read_slot_state(d.path());
     assert_eq!((s.brightness, s.volume), (2, 35));
 }
+
+#[test]
+fn boot_backs_up_and_renames_old_save_states() {
+    let d = tmp_root_with_carts(&["Emerald"]);
+    let dir = d.path().join("States/GBA/mgba/Emerald");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("2026-08-09_00-00-01.state"), b"one").unwrap();
+    std::fs::write(dir.join("2026-08-09_00-00-01.png"), b"png").unwrap();
+    let _a = App::boot(d.path());
+    assert_eq!(
+        std::fs::read(dir.join("0_2026-08-09_00-00-01.state")).unwrap(),
+        b"one"
+    );
+    assert!(dir.join("0_2026-08-09_00-00-01.png").is_file());
+    assert!(!dir.join("2026-08-09_00-00-01.state").exists());
+    assert_eq!(
+        std::fs::read(
+            d.path()
+                .join("Backup/States/GBA/mgba/Emerald/2026-08-09_00-00-01.state")
+        )
+        .unwrap(),
+        b"one"
+    );
+}
