@@ -2,7 +2,7 @@
 
 ## [1.16.2](https://github.com/slot-cfw/slot/releases/tag/v1.16.2)
 
-- MENU can be put on another button or chord in Settings → Controls → Shortcuts. It opens the menu, opens save states and ejects just like MENU, which keeps working too.
+- A second button / chord can be assigned for MENU in Settings → Controls → Shortcuts. The default menu button will continue to work.
 
 ## [1.16.1](https://github.com/slot-cfw/slot/releases/tag/v1.16.1)
 
