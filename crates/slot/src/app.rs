@@ -6394,7 +6394,10 @@ impl App {
             (Screen::Bottom, false) if self.ds_powering_on() => self.draw_ds_power_bottom(out),
             (Screen::Top, false) if ds => single(out),
             (Screen::Top, false) if gaming && self.screen > 0.0 && self.panel_lit() => {
-                out.push(Draw::Game)
+                out.push(Draw::Game);
+                if matches!(self.phase, Phase::Playing { .. }) {
+                    self.hud.draw(self.canvas(), self.now(), out);
+                }
             }
             (Screen::Top, false) => self.draw_top_idle(out),
             (Screen::Bottom, false) if ds => {}

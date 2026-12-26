@@ -46,6 +46,31 @@ fn the_companion_has_the_bottom_screen_only_on_pokedaisy() {
 
 #[cfg(feature = "nds")]
 #[test]
+fn the_volume_shows_over_the_game_on_two_screens() {
+    use slot::screen::Screen;
+    use slot_gfx::Draw;
+    for core in [Core::Pokedaisy, Core::Mgba] {
+        let (_d, mut a) = playing(core);
+        a.set_game_ready(true);
+        a.update(1.0);
+        let drawn = |a: &slot::app::App, screen| {
+            let mut out = Vec::new();
+            a.draw_screen(screen, &mut out);
+            out
+        };
+        let before = drawn(&a, Screen::Top);
+        assert!(matches!(before[..], [Draw::Game]), "{core:?}");
+        a.apply(slot_input::Action::VolumeUp);
+        a.update(1.0 / 60.0);
+        let top = drawn(&a, Screen::Top);
+        assert!(matches!(top[0], Draw::Game), "{core:?}");
+        assert!(top.len() > 1, "{core:?} drew no volume");
+        assert!(drawn(&a, Screen::Bottom).is_empty(), "{core:?}");
+    }
+}
+
+#[cfg(feature = "nds")]
+#[test]
 fn the_wide_picture_fills_the_top_screen() {
     let (_d, mut a) = playing(Core::Pokedaisy);
     a.set_companion_picture(Some((256, 192)));
