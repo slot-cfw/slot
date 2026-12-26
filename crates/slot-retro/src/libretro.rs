@@ -28,6 +28,7 @@ struct Two {
     touch: Option<TouchPoint>,
     game: Picture,
     companion: Picture,
+    focused: bool,
     fresh: bool,
     out: Vec<u8>,
 }
@@ -305,6 +306,7 @@ impl Two {
     }
 
     unsafe fn take_companion(&mut self, screen: &SecondScreen) {
+        self.focused = screen.companion_focused != 0;
         if screen.pixels.is_null() || screen.w <= 0 || screen.h <= 0 {
             return;
         }
@@ -555,6 +557,7 @@ impl LibretroCore {
             touch: None,
             game: Picture::default(),
             companion: Picture::default(),
+            focused: false,
             fresh: false,
             out: vec![0; VIDEO_BYTES],
         });
@@ -791,6 +794,10 @@ impl RetroCore for LibretroCore {
         self.host.menu_open
     }
 
+    fn companion_focused(&self) -> bool {
+        self.host.two.as_ref().is_some_and(|two| two.focused)
+    }
+
     fn reset(&mut self) {
         if !self.loaded {
             return;
@@ -984,6 +991,36 @@ mod tests {
     }
 
     #[test]
+    fn a_core_says_which_screen_has_the_buttons() {
+        let mut host = host_with(HashMap::new(), false);
+        host.two = Some(Two {
+            panel: Some((1024, 768)),
+            touch: None,
+            game: Picture::default(),
+            companion: Picture::default(),
+            focused: false,
+            fresh: false,
+            out: Vec::new(),
+        });
+        let px = [0u32; 4];
+        for (pixels, focused) in [(px.as_ptr(), 1), (ptr::null(), 0), (ptr::null(), 1)] {
+            let mut screen: SecondScreen = unsafe { std::mem::zeroed() };
+            (screen.pixels, screen.w, screen.h) = (pixels, 2, 2);
+            screen.companion_focused = focused;
+            {
+                let _active = Active::bind(&mut host);
+                assert!(unsafe {
+                    environment(
+                        COMPANION_SECOND_SCREEN,
+                        &mut screen as *mut SecondScreen as *mut c_void,
+                    )
+                });
+            }
+            assert_eq!(host.two.as_ref().unwrap().focused, focused == 1);
+        }
+    }
+
+    #[test]
     fn a_core_hears_each_menu_press_once() {
         let mut host = host_with(HashMap::new(), false);
         host.menu_presses = 3;
@@ -1012,6 +1049,7 @@ mod tests {
             touch: None,
             game: Picture::default(),
             companion: Picture::default(),
+            focused: false,
             fresh: false,
             out: Vec::new(),
         });
@@ -1030,6 +1068,7 @@ mod tests {
             touch: None,
             game: Picture::default(),
             companion: Picture::default(),
+            focused: false,
             fresh: false,
             out: Vec::new(),
         });
@@ -1063,6 +1102,7 @@ mod tests {
                 touch,
                 game: Picture::default(),
                 companion: Picture::default(),
+                focused: false,
                 fresh: false,
                 out: Vec::new(),
             });
@@ -1099,6 +1139,7 @@ mod tests {
             touch,
             game: Picture::default(),
             companion: Picture::default(),
+            focused: false,
             fresh: false,
             out: Vec::new(),
         };

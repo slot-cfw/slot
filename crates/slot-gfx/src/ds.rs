@@ -39,6 +39,26 @@ void main() {
 }
 "#;
 
+const BORDER_FRAG: &str = r#"
+precision mediump float;
+uniform vec4 u_colour;
+void main() {
+    FRAG_COLOR = u_colour;
+}
+"#;
+
+pub const FOCUS_COLOUR: [f32; 3] = [1.0, 0.451, 0.192];
+
+pub fn border_rects(w: f32, h: f32) -> [[f32; 4]; 4] {
+    let t = (h / 100.0).round().max(1.0);
+    [
+        [0.0, 0.0, w, t],
+        [0.0, h - t, w, t],
+        [0.0, t, t, h - 2.0 * t],
+        [w - t, t, t, h - 2.0 * t],
+    ]
+}
+
 const GLYPH_W: usize = 3;
 const GLYPH_H: usize = 5;
 const FPS_CHARS: usize = 6;
@@ -144,6 +164,7 @@ pub struct DsPass {
     grade: crate::grade::ColorGrade,
     fps_prog: gl::types::GLuint,
     fps_tex: gl::types::GLuint,
+    border_prog: gl::types::GLuint,
     overlay: Option<DsOverlay>,
     overlay_pass: crate::overlay::OverlayPass,
 }
@@ -179,6 +200,7 @@ impl DsPass {
             overlay_pass: crate::overlay::OverlayPass::new()?,
             fps_prog,
             fps_tex,
+            border_prog: crate::shaders::program(RECT_VERT, BORDER_FRAG)?,
             rect: crate::gl::uniform_location(prog, "u_rect"),
             target: crate::gl::uniform_location(prog, "u_target"),
             span: crate::gl::uniform_location(prog, "u_span"),
@@ -323,6 +345,27 @@ impl DsPass {
         self.draw_picture(tex, [0.0, 1.0], rect, panel, t);
     }
 
+    pub fn draw_border(&self, panel: (u32, u32), alpha: f32) {
+        if alpha <= 0.0 {
+            return;
+        }
+        let at = |name| crate::gl::uniform_location(self.border_prog, name);
+        let (w, h) = (panel.0 as f32, panel.1 as f32);
+        let [r, g, b] = FOCUS_COLOUR;
+        unsafe {
+            gl::Enable(gl::BLEND);
+            gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+            gl::UseProgram(self.border_prog);
+            gl::Uniform2f(at("u_target"), w, h);
+            gl::Uniform4f(at("u_colour"), r, g, b, alpha.min(1.0));
+        }
+        for [x, y, w, h] in border_rects(w, h) {
+            unsafe { gl::Uniform4f(at("u_rect"), x, y, w, h) };
+            self.quad.draw();
+        }
+        unsafe { gl::Disable(gl::BLEND) };
+    }
+
     fn draw_picture(
         &self,
         tex: gl::types::GLuint,
@@ -391,6 +434,7 @@ impl Drop for DsPass {
     fn drop(&mut self) {
         unsafe {
             gl::DeleteProgram(self.fps_prog);
+            gl::DeleteProgram(self.border_prog);
             gl::DeleteTextures(1, &self.fps_tex);
             if let Some((tex, _, _)) = self.companion {
                 gl::DeleteTextures(1, &tex);

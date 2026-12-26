@@ -36,7 +36,8 @@ mod surface;
 pub use android::AndroidSurface;
 pub use draw::{paper_bounds, paper_bow_ends, paper_flap_shows, Draw, TexId};
 pub use ds::{
-    ds_rect, ds_rect_powered, fps_text, DsOverlay, DsPass, DsScreen, DS_SCREEN_H, DS_SCREEN_W,
+    border_rects, ds_rect, ds_rect_powered, fps_text, DsOverlay, DsPass, DsScreen, DS_SCREEN_H,
+    DS_SCREEN_W, FOCUS_COLOUR,
 };
 pub use fbdev::{egl_error, panel_mode, panel_size, FbdevSurface};
 pub use fbo::{canvas_size, Compositor, BACKDROP};

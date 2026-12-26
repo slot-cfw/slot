@@ -176,7 +176,8 @@ fn draw_both(
             pass.draw_screen_powered(DsScreen::Bottom, panel, frontend.screen_power())
         }
         BottomSource::Companion if frontend.companion().is_some() => {
-            pass.draw_companion(panel, frontend.screen_power())
+            pass.draw_companion(panel, frontend.screen_power());
+            pass.draw_border(panel, frontend.focus_glow());
         }
         BottomSource::DsScreen | BottomSource::Companion | BottomSource::Black => pass.clear(panel),
     }

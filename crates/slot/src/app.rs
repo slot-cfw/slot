@@ -107,6 +107,8 @@ const PEEK_IN_MS: Millis = 120;
 const PEEK_HOLD_MS: Millis = 680;
 const PEEK_OUT_MS: Millis = 200;
 const RESUME_MS: Millis = 300_000;
+const FOCUS_HOLD_MS: f64 = 200.0;
+const FOCUS_FADE_MS: f64 = 400.0;
 const SETTLED_MS: Millis = 10_000;
 const CARD_CHECK_MS: Millis = 2_000;
 
@@ -695,6 +697,8 @@ pub struct App {
     snapshot: Option<Box<dyn Snapshot>>,
     core: Core,
     companion_picture: Option<(u32, u32)>,
+    companion_focused: Option<bool>,
+    focus_at: Option<f64>,
     colour_pending: Option<bool>,
     palette_live: bool,
     palette_pending: Option<GbColors>,
@@ -1216,6 +1220,8 @@ impl App {
             snapshot: None,
             core: Core::default(),
             companion_picture: None,
+            companion_focused: None,
+            focus_at: None,
             colour_pending: None,
             palette_live: false,
             palette_pending: None,
@@ -6396,6 +6402,7 @@ impl App {
             (Screen::Top, false) if gaming && self.screen > 0.0 && self.panel_lit() => {
                 out.push(Draw::Game);
                 if matches!(self.phase, Phase::Playing { .. }) {
+                    self.draw_focus_border(out);
                     self.hud.draw(self.canvas(), self.now(), out);
                 }
             }
@@ -6655,6 +6662,47 @@ impl App {
 
     pub fn set_companion_picture(&mut self, size: Option<(u32, u32)>) {
         self.companion_picture = size;
+    }
+
+    pub fn set_companion_focused(&mut self, focused: bool) {
+        if !self.companion_seated() || !matches!(self.phase, Phase::Playing { .. }) {
+            self.companion_focused = None;
+            self.focus_at = None;
+            return;
+        }
+        let before = self.companion_focused.replace(focused);
+        if before.is_some_and(|b| b != focused) {
+            self.focus_at = Some(self.clock);
+        }
+    }
+
+    pub fn focus_glow(&self, screen: crate::screen::Screen) -> f32 {
+        let bottom = screen == crate::screen::Screen::Bottom;
+        match self.focus_at {
+            Some(at) if self.companion_focused == Some(bottom) => {
+                let faded = (self.clock - at - FOCUS_HOLD_MS) / FOCUS_FADE_MS;
+                1.0 - faded.clamp(0.0, 1.0) as f32
+            }
+            _ => 0.0,
+        }
+    }
+
+    fn draw_focus_border(&self, out: &mut Vec<Draw>) {
+        let glow = self.focus_glow(crate::screen::Screen::Top);
+        if glow <= 0.0 {
+            return;
+        }
+        let [r, g, b] = slot_gfx::FOCUS_COLOUR;
+        let canvas = self.canvas();
+        out.extend(
+            slot_gfx::border_rects(canvas.w, canvas.h).map(|[x, y, w, h]| Draw::Rect {
+                x,
+                y,
+                w,
+                h,
+                colour: [r, g, b, glow],
+            }),
+        );
     }
 
     fn ds_seated(&self) -> bool {

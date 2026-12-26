@@ -134,6 +134,9 @@ pub trait RetroCore: Send {
     fn menu_open(&self) -> bool {
         false
     }
+    fn companion_focused(&self) -> bool {
+        false
+    }
     fn press_menu(&mut self, _presses: u8) {}
     fn video_xrgb8888(&self) -> &[u8];
     fn take_audio(&mut self) -> Vec<i16>;

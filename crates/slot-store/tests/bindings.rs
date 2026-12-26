@@ -432,6 +432,15 @@ fn the_pokedaisy_shortcuts_are_saved_only_where_it_is_built_in() {
 }
 
 #[test]
+fn the_pokedaisy_menu_shortcut_swaps_focus_where_there_are_two_screens() {
+    let want = match cfg!(feature = "nds") {
+        true => "PD Swap Focus",
+        false => "PD Menu",
+    };
+    assert_eq!(Shortcut::PokedaisyMenu.label(), want);
+}
+
+#[test]
 fn every_pokedaisy_shortcut_says_whose_it_is() {
     for s in Shortcut::POKEDAISY {
         assert!(s.label().starts_with("PD "), "{}", s.label());

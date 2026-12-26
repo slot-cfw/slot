@@ -71,6 +71,50 @@ fn the_volume_shows_over_the_game_on_two_screens() {
 
 #[cfg(feature = "nds")]
 #[test]
+fn a_border_flashes_on_the_screen_that_takes_the_buttons() {
+    use slot::screen::Screen;
+    let (_d, mut a) = playing(Core::Pokedaisy);
+    a.set_game_ready(true);
+    a.update(1.0);
+    let glow = |a: &slot::app::App| [Screen::Top, Screen::Bottom].map(|s| a.focus_glow(s));
+    let top = |a: &slot::app::App| {
+        let mut out = Vec::new();
+        a.draw_screen(Screen::Top, &mut out);
+        out.len()
+    };
+    a.set_companion_focused(false);
+    assert_eq!(glow(&a), [0.0, 0.0]);
+    a.set_companion_focused(true);
+    assert_eq!(glow(&a), [0.0, 1.0]);
+    assert_eq!(top(&a), 1);
+    a.update(0.4);
+    a.set_companion_focused(true);
+    let fading = a.focus_glow(Screen::Bottom);
+    assert!(fading > 0.0 && fading < 1.0, "{fading}");
+    a.update(0.4);
+    assert_eq!(glow(&a), [0.0, 0.0]);
+    a.set_companion_focused(false);
+    assert_eq!(glow(&a), [1.0, 0.0]);
+    assert_eq!(top(&a), 5);
+    a.update(0.8);
+    assert_eq!(top(&a), 1);
+}
+
+#[cfg(feature = "nds")]
+#[test]
+fn no_border_flashes_on_one_screen() {
+    use slot::screen::Screen;
+    let (_d, mut a) = playing_on(Core::Pokedaisy, (720, 480), false);
+    a.set_companion_focused(false);
+    a.set_companion_focused(true);
+    assert_eq!(
+        [Screen::Top, Screen::Bottom].map(|s| a.focus_glow(s)),
+        [0.0; 2]
+    );
+}
+
+#[cfg(feature = "nds")]
+#[test]
 fn the_wide_picture_fills_the_top_screen() {
     let (_d, mut a) = playing(Core::Pokedaisy);
     a.set_companion_picture(Some((256, 192)));

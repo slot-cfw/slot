@@ -380,6 +380,7 @@ impl Session {
         self.sink.hold_open(self.app.headphones());
         if let Some(emu) = &self.emu {
             emu.set_volume(self.app.applied_volume());
+            self.app.set_companion_focused(emu.companion_focused());
         }
         if let Some((client_id, transport)) = self.app.take_link_transport() {
             match &self.emu {

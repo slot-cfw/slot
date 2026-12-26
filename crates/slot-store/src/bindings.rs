@@ -432,6 +432,7 @@ impl Shortcut {
             Shortcut::SunlightDown => "Sunlight Down",
             Shortcut::Reset => "Reset Game",
             Shortcut::Guide => "Guide",
+            Shortcut::PokedaisyMenu if cfg!(feature = "nds") => "PD Swap Focus",
             Shortcut::PokedaisyMenu => "PD Menu",
             Shortcut::PokedaisyQuick => "PD Quick Menu",
             Shortcut::PokedaisyHud => "PD HUD Cursor",

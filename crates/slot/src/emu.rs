@@ -94,6 +94,7 @@ struct Shared {
     touch: AtomicU64,
     lid: AtomicBool,
     core_menu: AtomicBool,
+    core_focus: AtomicBool,
     menu_presses: AtomicU8,
     speed: AtomicU8,
     observed: AtomicU8,
@@ -200,6 +201,7 @@ impl EmuHandle {
             touch: AtomicU64::new(touch::pack(None)),
             lid: AtomicBool::new(false),
             core_menu: AtomicBool::new(false),
+            core_focus: AtomicBool::new(false),
             menu_presses: AtomicU8::new(0),
             speed: AtomicU8::new(Speed::Paused as u8),
             observed: AtomicU8::new(Speed::Paused as u8),
@@ -370,6 +372,10 @@ impl EmuHandle {
 
     pub fn core_menu_open(&self) -> bool {
         self.shared.core_menu.load(Ordering::Relaxed)
+    }
+
+    pub fn companion_focused(&self) -> bool {
+        self.shared.core_focus.load(Ordering::Relaxed)
     }
 
     pub fn input(&self) -> ButtonMask {
@@ -853,6 +859,9 @@ impl Worker {
                 self.shared
                     .core_menu
                     .store(core.menu_open(), Ordering::Relaxed);
+                self.shared
+                    .core_focus
+                    .store(core.companion_focused(), Ordering::Relaxed);
                 cost.measured(skipped, drawn);
                 if cable.is_some() {
                     cable_presents += 1;

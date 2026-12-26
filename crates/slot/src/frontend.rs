@@ -1166,6 +1166,10 @@ impl Frontend {
         self.session.app().bottom_source()
     }
 
+    pub fn focus_glow(&self) -> f32 {
+        self.session.app().focus_glow(crate::screen::Screen::Bottom)
+    }
+
     pub fn set_two_panels(&mut self, on: bool) {
         self.session.app_mut().set_two_panels(on);
     }

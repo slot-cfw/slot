@@ -177,6 +177,7 @@ pub fn run() {
                     &mut *surface,
                     pass,
                     frontend.companion().map(|_| frontend.screen_power()),
+                    frontend.focus_glow(),
                 ),
                 BottomSource::Black if bottom_blank => Ok(()),
                 BottomSource::Black => draw_bottom(&mut *surface, pass, None),
@@ -357,11 +358,15 @@ fn draw_companion(
     surface: &mut dyn Surface,
     pass: &DsPass,
     power: Option<f32>,
+    glow: f32,
 ) -> Result<(), slot_gfx::GfxError> {
     surface.select_panel(1)?;
     let panel = surface.window_size();
     match power {
-        Some(t) => pass.draw_companion(panel, t),
+        Some(t) => {
+            pass.draw_companion(panel, t);
+            pass.draw_border(panel, glow);
+        }
         None => pass.clear(panel),
     }
     let swapped = surface.swap();
