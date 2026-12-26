@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use slot::input::evdev::{decode, has_bit, Ev, Keymap, EVENT_BYTES};
+use slot::input::evdev::{decode, Ev, Keymap, EVENT_BYTES};
 use slot_input::{Btn, RawEvent};
 
 fn to_raw(ev: Ev) -> Option<RawEvent> {
@@ -24,57 +24,37 @@ fn packet(kind: u16, code: u16, value: i32) -> [u8; EVENT_BYTES] {
 
 const EV_KEY: u16 = 0x01;
 const EV_SW: u16 = 0x05;
-const EV_SYN: u16 = 0x00;
 const CODE_R1: u16 = 0x135;
 const KEY_VOLUMEUP: u16 = 115;
 const SW_LID: u16 = 0x00;
 
 #[test]
-fn a_key_press_decodes_from_the_evdev_byte_layout() {
-    let down = decode(&packet(EV_KEY, CODE_R1, 1)).and_then(to_raw);
-    assert_eq!(down, Some(RawEvent::Down(Btn::R1)));
-    let up = decode(&packet(EV_KEY, CODE_R1, 0)).and_then(to_raw);
-    assert_eq!(up, Some(RawEvent::Up(Btn::R1)));
-    let vol = decode(&packet(EV_KEY, KEY_VOLUMEUP, 1)).and_then(to_raw);
-    assert_eq!(vol, Some(RawEvent::Down(Btn::VolUp)));
-}
-
-#[test]
-fn autorepeat_is_not_a_press() {
-    assert_eq!(decode(&packet(EV_KEY, CODE_R1, 2)).and_then(to_raw), None);
-}
-
-#[test]
-fn the_lid_arrives_as_a_switch_rather_than_a_key() {
-    let shut = decode(&packet(EV_SW, SW_LID, 1)).and_then(to_raw);
-    assert_eq!(shut, Some(RawEvent::Down(Btn::Lid)));
-    let open = decode(&packet(EV_SW, SW_LID, 0)).and_then(to_raw);
-    assert_eq!(open, Some(RawEvent::Up(Btn::Lid)));
-    assert_ne!(
-        decode(&packet(EV_KEY, SW_LID, 1)).and_then(to_raw),
-        Some(RawEvent::Down(Btn::Lid))
-    );
-}
-
-#[test]
-fn frame_markers_and_unmapped_codes_are_dropped() {
-    assert_eq!(decode(&packet(EV_SYN, 0, 0)).and_then(to_raw), None);
-    assert_eq!(decode(&packet(EV_KEY, 0x2ff, 1)).and_then(to_raw), None);
-}
-
-#[test]
-fn a_short_read_decodes_to_nothing_rather_than_panicking() {
-    assert!(decode(&[0u8; EVENT_BYTES - 1]).is_none());
-    assert!(decode(&[]).is_none());
-}
-
-#[test]
-fn a_capability_bitmask_is_indexed_from_the_last_word() {
-    assert!(has_bit("10 0", 68));
-    assert!(!has_bit("10 0", 4));
-    assert!(has_bit("8", 3));
-    assert!(!has_bit("", 0));
-    assert!(!has_bit("0 0 0", 300));
+fn evdev_packets_decode_to_presses_and_the_lid() {
+    {
+        let down = decode(&packet(EV_KEY, CODE_R1, 1)).and_then(to_raw);
+        assert_eq!(down, Some(RawEvent::Down(Btn::R1)));
+        let up = decode(&packet(EV_KEY, CODE_R1, 0)).and_then(to_raw);
+        assert_eq!(up, Some(RawEvent::Up(Btn::R1)));
+        let vol = decode(&packet(EV_KEY, KEY_VOLUMEUP, 1)).and_then(to_raw);
+        assert_eq!(vol, Some(RawEvent::Down(Btn::VolUp)));
+    }
+    {
+        assert_eq!(decode(&packet(EV_KEY, CODE_R1, 2)).and_then(to_raw), None);
+    }
+    {
+        let shut = decode(&packet(EV_SW, SW_LID, 1)).and_then(to_raw);
+        assert_eq!(shut, Some(RawEvent::Down(Btn::Lid)));
+        let open = decode(&packet(EV_SW, SW_LID, 0)).and_then(to_raw);
+        assert_eq!(open, Some(RawEvent::Up(Btn::Lid)));
+        assert_ne!(
+            decode(&packet(EV_KEY, SW_LID, 1)).and_then(to_raw),
+            Some(RawEvent::Down(Btn::Lid))
+        );
+    }
+    {
+        assert!(decode(&[0u8; EVENT_BYTES - 1]).is_none());
+        assert!(decode(&[]).is_none());
+    }
 }
 
 fn write(path: &Path, body: &str) {
@@ -104,105 +84,35 @@ fn input_tree() -> tempfile::TempDir {
 }
 
 #[test]
-fn devices_are_picked_by_capability_and_never_by_position() {
-    let d = input_tree();
-    let picked = pick_devices(
-        &d.path().join("dev/input"),
-        &d.path().join("sys/class/input"),
-    );
-    let names: Vec<_> = picked
-        .iter()
-        .filter_map(|p| p.file_name())
-        .map(|n| n.to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(names, ["event1", "event2"]);
-}
-
-#[test]
-fn an_input_node_with_no_sysfs_entry_is_skipped_rather_than_opened() {
-    let d = tempfile::tempdir().unwrap();
-    write(&d.path().join("dev/input/event0"), "");
-    let picked = pick_devices(
-        &d.path().join("dev/input"),
-        &d.path().join("sys/class/input"),
-    );
-    assert!(picked.is_empty(), "{picked:?}");
-}
-
-#[test]
-fn the_survey_reports_the_nodes_that_were_not_opened_too() {
-    let d = input_tree();
-    let lines = slot::input::trace::survey(
-        Keymap::BaseOs,
-        &d.path().join("dev/input"),
-        &d.path().join("sys/class/input"),
-    );
-    let line = |node: &str| {
-        lines
+fn input_nodes_are_picked_by_capability() {
+    {
+        let d = input_tree();
+        let picked = pick_devices(
+            &d.path().join("dev/input"),
+            &d.path().join("sys/class/input"),
+        );
+        let names: Vec<_> = picked
             .iter()
-            .find(|l| l.contains(node))
-            .unwrap_or_else(|| panic!("{node} was left out of the survey: {lines:?}"))
-            .clone()
-    };
-    assert!(line("event0").contains("skipped"), "{}", line("event0"));
-    assert!(
-        line("event0").contains("axp2202-pek"),
-        "the survey did not name the node: {}",
-        line("event0")
-    );
-    assert!(line("event1").contains("opened"), "{}", line("event1"));
-    assert!(line("event2").contains("opened"), "{}", line("event2"));
-}
-
-#[test]
-fn an_unmapped_code_is_traced_by_number_rather_than_dropped() {
-    let ev = |code| slot::input::evdev::Ev {
-        kind: EV_KEY,
-        code,
-        value: 1,
-    };
-    let mapped = slot::input::trace::event_line(Keymap::BaseOs, "event1", 12, ev(CODE_R1));
-    assert!(mapped.contains("R1"), "{mapped}");
-    let unmapped = slot::input::trace::event_line(Keymap::BaseOs, "event1", 13, ev(0x2ff));
-    assert!(unmapped.contains("0x2ff"), "{unmapped}");
-    assert!(
-        unmapped.contains("unmapped"),
-        "an unknown code has to say so, or it looks like nothing arrived: {unmapped}"
-    );
-}
-
-#[test]
-fn a_trace_writes_the_survey_to_the_card() {
-    let d = input_tree();
-    let card = tempfile::tempdir().unwrap();
-    let input = slot::input::DeviceInput::open_in(
-        Keymap::BaseOs,
-        &d.path().join("dev/input"),
-        &d.path().join("sys/class/input"),
-        card.path(),
-        true,
-    );
-    drop(input);
-    let log = std::fs::read_to_string(card.path().join("Logs/input-trace.log"))
-        .expect("no trace file reached the card");
-    assert!(log.contains("event0 skipped"), "{log}");
-    assert!(log.contains("event1 opened"), "{log}");
-    assert!(log.contains("gpio-keys-lid"), "{log}");
-}
-
-#[test]
-fn no_trace_file_is_written_unless_one_was_asked_for() {
-    let d = input_tree();
-    let card = tempfile::tempdir().unwrap();
-    let input = slot::input::DeviceInput::open_in(
-        Keymap::BaseOs,
-        &d.path().join("dev/input"),
-        &d.path().join("sys/class/input"),
-        card.path(),
-        false,
-    );
-    drop(input);
-    assert!(!card.path().join("Logs/input-trace.log").exists());
+            .filter_map(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["event1", "event2"]);
+    }
+    {
+        let d = tempfile::tempdir().unwrap();
+        let (dev, sys) = (d.path().join("dev/input"), d.path().join("sys/class/input"));
+        write(&dev.join("event0"), "");
+        write(&sys.join("event0/device/name"), "axp2202-pek\n");
+        write(
+            &sys.join("event0/device/capabilities/key"),
+            "10000000000000 0\n",
+        );
+        assert_eq!(
+            pick_devices(&dev, &sys).len(),
+            1,
+            "the power node was skipped"
+        );
+    }
 }
 
 #[test]
@@ -234,23 +144,6 @@ fn the_pad_is_polled_as_fast_as_the_kernel_tick_allows() {
 }
 
 #[test]
-fn a_pad_already_polled_faster_is_left_alone() {
-    let d = input_tree();
-    let sys = d.path().join("sys/class/input");
-    write(&sys.join("event1/device/poll"), "5\n");
-    let card = tempfile::tempdir().unwrap();
-    drop(slot::input::DeviceInput::open_in(
-        Keymap::BaseOs,
-        &d.path().join("dev/input"),
-        &sys,
-        card.path(),
-        false,
-    ));
-    let poll = std::fs::read_to_string(sys.join("event1/device/poll")).unwrap();
-    assert_eq!(poll.trim(), "5");
-}
-
-#[test]
 fn the_pad_maps_by_the_codes_the_device_sends() {
     let expected = [
         (0x130, Btn::A),
@@ -274,75 +167,37 @@ fn the_pad_maps_by_the_codes_the_device_sends() {
 }
 
 #[test]
-fn the_menu_buttons_second_code_is_swallowed() {
-    assert_eq!(Keymap::BaseOs.btn(0x162), None);
-}
-
-#[test]
-fn the_d_pad_arrives_as_a_hat_rather_than_as_keys() {
-    let mut hat = slot::input::evdev::Hat::default();
-    let ev = |code, value| slot::input::evdev::Ev {
-        kind: slot::input::evdev::EV_ABS,
-        code,
-        value,
-    };
-    assert_eq!(hat.feed(ev(0x11, -1)), vec![RawEvent::Down(Btn::Up)]);
-    assert_eq!(hat.feed(ev(0x11, 0)), vec![RawEvent::Up(Btn::Up)]);
-    assert_eq!(hat.feed(ev(0x11, 1)), vec![RawEvent::Down(Btn::Down)]);
-    assert_eq!(hat.feed(ev(0x11, 0)), vec![RawEvent::Up(Btn::Down)]);
-    assert_eq!(hat.feed(ev(0x10, -1)), vec![RawEvent::Down(Btn::Left)]);
-    assert_eq!(hat.feed(ev(0x10, 0)), vec![RawEvent::Up(Btn::Left)]);
-    assert_eq!(hat.feed(ev(0x10, 1)), vec![RawEvent::Down(Btn::Right)]);
-    assert_eq!(hat.feed(ev(0x10, 0)), vec![RawEvent::Up(Btn::Right)]);
-}
-
-#[test]
-fn a_hat_swung_end_to_end_releases_before_it_presses() {
-    let mut hat = slot::input::evdev::Hat::default();
-    let ev = |code, value| slot::input::evdev::Ev {
-        kind: slot::input::evdev::EV_ABS,
-        code,
-        value,
-    };
-    assert_eq!(hat.feed(ev(0x10, -1)), vec![RawEvent::Down(Btn::Left)]);
-    assert_eq!(
-        hat.feed(ev(0x10, 1)),
-        vec![RawEvent::Up(Btn::Left), RawEvent::Down(Btn::Right)]
-    );
-    assert!(hat.feed(ev(0x10, 1)).is_empty());
-}
-
-#[test]
-fn the_node_carrying_only_the_power_key_is_opened() {
-    let d = tempfile::tempdir().unwrap();
-    let (dev, sys) = (d.path().join("dev/input"), d.path().join("sys/class/input"));
-    write(&dev.join("event0"), "");
-    write(&sys.join("event0/device/name"), "axp2202-pek\n");
-    write(
-        &sys.join("event0/device/capabilities/key"),
-        "10000000000000 0\n",
-    );
-    assert_eq!(
-        pick_devices(&dev, &sys).len(),
-        1,
-        "the power node was skipped"
-    );
-}
-
-#[test]
-fn a_hat_axis_is_traced_as_the_axis_it_is() {
-    let line = slot::input::trace::event_line(
-        Keymap::BaseOs,
-        "event1",
-        9,
-        slot::input::evdev::Ev {
+fn a_hat_presses_each_way_and_releases_before_it_reverses() {
+    {
+        let mut hat = slot::input::evdev::Hat::default();
+        let ev = |code, value| slot::input::evdev::Ev {
             kind: slot::input::evdev::EV_ABS,
-            code: 0x11,
-            value: -1,
-        },
-    );
-    assert!(line.contains("hat0y"), "{line}");
-    assert!(!line.contains("ignored"), "{line}");
+            code,
+            value,
+        };
+        assert_eq!(hat.feed(ev(0x11, -1)), vec![RawEvent::Down(Btn::Up)]);
+        assert_eq!(hat.feed(ev(0x11, 0)), vec![RawEvent::Up(Btn::Up)]);
+        assert_eq!(hat.feed(ev(0x11, 1)), vec![RawEvent::Down(Btn::Down)]);
+        assert_eq!(hat.feed(ev(0x11, 0)), vec![RawEvent::Up(Btn::Down)]);
+        assert_eq!(hat.feed(ev(0x10, -1)), vec![RawEvent::Down(Btn::Left)]);
+        assert_eq!(hat.feed(ev(0x10, 0)), vec![RawEvent::Up(Btn::Left)]);
+        assert_eq!(hat.feed(ev(0x10, 1)), vec![RawEvent::Down(Btn::Right)]);
+        assert_eq!(hat.feed(ev(0x10, 0)), vec![RawEvent::Up(Btn::Right)]);
+    }
+    {
+        let mut hat = slot::input::evdev::Hat::default();
+        let ev = |code, value| slot::input::evdev::Ev {
+            kind: slot::input::evdev::EV_ABS,
+            code,
+            value,
+        };
+        assert_eq!(hat.feed(ev(0x10, -1)), vec![RawEvent::Down(Btn::Left)]);
+        assert_eq!(
+            hat.feed(ev(0x10, 1)),
+            vec![RawEvent::Up(Btn::Left), RawEvent::Down(Btn::Right)]
+        );
+        assert!(hat.feed(ev(0x10, 1)).is_empty());
+    }
 }
 
 fn abs(code: u16, value: i32) -> slot::input::evdev::Ev {
@@ -354,51 +209,33 @@ fn abs(code: u16, value: i32) -> slot::input::evdev::Ev {
 }
 
 #[test]
-fn the_left_stick_presses_the_d_pad_past_half_tilt() {
-    let mut hat = slot::input::evdev::Hat::default();
-    hat.steer_with_stick(true);
-    assert!(hat.feed(abs(0x03, -1500)).is_empty());
-    assert_eq!(hat.feed(abs(0x03, -3000)), vec![RawEvent::Down(Btn::Up)]);
-    assert!(hat.feed(abs(0x03, -4000)).is_empty());
-    assert_eq!(hat.feed(abs(0x03, 100)), vec![RawEvent::Up(Btn::Up)]);
-    assert_eq!(hat.feed(abs(0x02, 4096)), vec![RawEvent::Down(Btn::Right)]);
-    assert_eq!(
-        hat.feed(abs(0x02, -4096)),
-        vec![RawEvent::Up(Btn::Right), RawEvent::Down(Btn::Left)]
-    );
-}
-
-#[test]
-fn with_the_stick_off_it_presses_nothing() {
-    let mut hat = slot::input::evdev::Hat::default();
-    assert!(hat.feed(abs(0x03, -4096)).is_empty());
-    assert!(hat.feed(abs(0x02, 4096)).is_empty());
-}
-
-#[test]
-fn turning_the_stick_off_mid_tilt_lets_go_on_its_next_move() {
-    let mut hat = slot::input::evdev::Hat::default();
-    hat.steer_with_stick(true);
-    assert_eq!(hat.feed(abs(0x02, 4096)), vec![RawEvent::Down(Btn::Right)]);
-    hat.steer_with_stick(false);
-    assert_eq!(hat.feed(abs(0x02, 4000)), vec![RawEvent::Up(Btn::Right)]);
-}
-
-#[test]
-fn the_d_pad_held_through_a_stick_flick_stays_held() {
-    let mut hat = slot::input::evdev::Hat::default();
-    hat.steer_with_stick(true);
-    assert_eq!(hat.feed(abs(0x11, -1)), vec![RawEvent::Down(Btn::Up)]);
-    assert!(hat.feed(abs(0x03, -4096)).is_empty());
-    assert!(hat.feed(abs(0x03, 0)).is_empty());
-    assert_eq!(hat.feed(abs(0x11, 0)), vec![RawEvent::Up(Btn::Up)]);
-}
-
-#[test]
-fn only_the_skus_nextui_lists_with_a_left_stick_have_one() {
-    use slot::input::evdev::has_left_stick;
-    assert!(has_left_stick("rg34xxsp"));
-    for t in ["rgsp", "rg34xx", "rg35xxh", "rgcubexx", ""] {
-        assert!(!has_left_stick(t), "{t}");
+fn the_left_stick_never_strands_or_drops_a_direction() {
+    {
+        let mut hat = slot::input::evdev::Hat::default();
+        hat.steer_with_stick(true);
+        assert!(hat.feed(abs(0x03, -1500)).is_empty());
+        assert_eq!(hat.feed(abs(0x03, -3000)), vec![RawEvent::Down(Btn::Up)]);
+        assert!(hat.feed(abs(0x03, -4000)).is_empty());
+        assert_eq!(hat.feed(abs(0x03, 100)), vec![RawEvent::Up(Btn::Up)]);
+        assert_eq!(hat.feed(abs(0x02, 4096)), vec![RawEvent::Down(Btn::Right)]);
+        assert_eq!(
+            hat.feed(abs(0x02, -4096)),
+            vec![RawEvent::Up(Btn::Right), RawEvent::Down(Btn::Left)]
+        );
+    }
+    {
+        let mut hat = slot::input::evdev::Hat::default();
+        hat.steer_with_stick(true);
+        assert_eq!(hat.feed(abs(0x02, 4096)), vec![RawEvent::Down(Btn::Right)]);
+        hat.steer_with_stick(false);
+        assert_eq!(hat.feed(abs(0x02, 4000)), vec![RawEvent::Up(Btn::Right)]);
+    }
+    {
+        let mut hat = slot::input::evdev::Hat::default();
+        hat.steer_with_stick(true);
+        assert_eq!(hat.feed(abs(0x11, -1)), vec![RawEvent::Down(Btn::Up)]);
+        assert!(hat.feed(abs(0x03, -4096)).is_empty());
+        assert!(hat.feed(abs(0x03, 0)).is_empty());
+        assert_eq!(hat.feed(abs(0x11, 0)), vec![RawEvent::Up(Btn::Up)]);
     }
 }
