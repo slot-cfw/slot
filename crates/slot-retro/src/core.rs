@@ -94,6 +94,26 @@ impl From<std::io::Error> for CoreError {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TouchPoint {
+    pub x: u16,
+    pub y: u16,
+}
+
+impl TouchPoint {
+    pub fn at(across: f64, down: f64) -> TouchPoint {
+        let part = |v: f64| (v * 65536.0).clamp(0.0, 65535.0) as u16;
+        TouchPoint {
+            x: part(across),
+            y: part(down),
+        }
+    }
+
+    pub fn cell(self, w: u32, h: u32) -> (u32, u32) {
+        ((u32::from(self.x) * w) >> 16, (u32::from(self.y) * h) >> 16)
+    }
+}
+
 pub trait RetroCore: Send {
     fn load(&mut self, rom: &Path) -> Result<(), CoreError>;
     fn run_frame(&mut self, input: ButtonMask);
@@ -106,7 +126,7 @@ pub trait RetroCore: Send {
     fn video_size(&self) -> (u32, u32) {
         (GBA_W, GBA_H)
     }
-    fn set_touch(&mut self, _at: Option<(u8, u8)>) {}
+    fn set_touch(&mut self, _at: Option<TouchPoint>) {}
     fn set_lid(&mut self, _shut: bool) {}
     fn takes_xy(&self) -> bool {
         false

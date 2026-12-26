@@ -1515,7 +1515,7 @@ impl Frontend {
         self.session.frames_published()
     }
 
-    pub fn set_ds_touch(&self, at: Option<(u8, u8)>) {
+    pub fn set_ds_touch(&self, at: Option<slot_retro::TouchPoint>) {
         crate::ds_view::set_touch(&self.session, at);
     }
 

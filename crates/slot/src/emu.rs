@@ -91,7 +91,7 @@ enum Cmd {
 
 struct Shared {
     input: AtomicU16,
-    touch: AtomicU32,
+    touch: AtomicU64,
     lid: AtomicBool,
     core_menu: AtomicBool,
     menu_presses: AtomicU8,
@@ -197,7 +197,7 @@ impl EmuHandle {
         let frames = Frames::new((w * h * 4) as usize);
         let shared = Arc::new(Shared {
             input: AtomicU16::new(0),
-            touch: AtomicU32::new(touch::pack(None)),
+            touch: AtomicU64::new(touch::pack(None)),
             lid: AtomicBool::new(false),
             core_menu: AtomicBool::new(false),
             menu_presses: AtomicU8::new(0),
@@ -356,7 +356,7 @@ impl EmuHandle {
         crate::latency::applied(before, mask.0);
     }
 
-    pub fn set_touch(&self, at: Option<(u8, u8)>) {
+    pub fn set_touch(&self, at: Option<slot_retro::TouchPoint>) {
         self.shared.touch.store(touch::pack(at), Ordering::Relaxed);
     }
 

@@ -76,7 +76,7 @@ impl DeviceInput {
         }
     }
 
-    pub fn touch(&self) -> Option<(u8, u8)> {
+    pub fn touch(&self) -> Option<slot_retro::TouchPoint> {
         self.touch.as_ref().and_then(|t| t.get())
     }
 }

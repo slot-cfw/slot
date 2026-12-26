@@ -2,6 +2,7 @@ use slot::input::android::{
     android_btn, key_btn, takes_motion, takes_touch, AndroidKeys, AndroidTouch,
 };
 use slot_input::{Btn, InputSource, RawEvent};
+use slot_retro::TouchPoint;
 
 #[test]
 fn the_round_button_is_menu() {
@@ -181,15 +182,27 @@ fn a_touch_spans_the_panel_and_ends_on_release() {
     let mut touch = AndroidTouch::default();
     assert_eq!(touch.poll(), None);
     touch.press((0.0, 0.0), panel);
-    assert_eq!(touch.poll(), Some((0, 0)));
+    assert_eq!(touch.poll(), Some(TouchPoint::at(0.0, 0.0)));
     touch.press((480.0, 320.0), panel);
-    assert_eq!(touch.poll(), Some((128, 96)));
+    assert_eq!(touch.poll(), Some(TouchPoint::at(0.5, 0.5)));
     touch.press((960.0, 640.0), panel);
-    assert_eq!(touch.poll(), Some((255, 191)));
-    assert_eq!(touch.poll(), Some((255, 191)));
+    assert_eq!(touch.poll(), Some(TouchPoint::at(1.0, 1.0)));
+    assert_eq!(touch.poll(), Some(TouchPoint::at(1.0, 1.0)));
     touch.release();
     touch.poll();
     assert_eq!(touch.poll(), None);
+}
+
+#[test]
+fn a_finger_moving_one_pixel_is_a_new_position() {
+    let mut touch = AndroidTouch::default();
+    let mut last = None;
+    for x in 0..960 {
+        touch.press((x as f32, 320.0), (960, 640));
+        let at = touch.poll();
+        assert_ne!(at, last, "pixel {x} read the same as the one before");
+        last = at;
+    }
 }
 
 #[test]
@@ -197,7 +210,7 @@ fn a_tap_shorter_than_a_frame_still_lands() {
     let mut touch = AndroidTouch::default();
     touch.press((480.0, 320.0), (960, 640));
     touch.release();
-    assert_eq!(touch.poll(), Some((128, 96)));
+    assert_eq!(touch.poll(), Some(TouchPoint::at(0.5, 0.5)));
     assert_eq!(touch.poll(), None);
 }
 

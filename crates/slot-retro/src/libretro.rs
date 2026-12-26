@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use libloading::Library;
 
-use crate::core::{c_path, AvInfo, ButtonMask, CoreError, RetroCore, GBA_H, GBA_W};
+use crate::core::{c_path, AvInfo, ButtonMask, CoreError, RetroCore, TouchPoint, GBA_H, GBA_W};
 use crate::ffi::*;
 use crate::link::Link;
 use crate::rumble::Rumble;
@@ -25,7 +25,7 @@ enum PixelFormat {
 
 struct Two {
     panel: Option<(u32, u32)>,
-    touch: Option<(u8, u8)>,
+    touch: Option<TouchPoint>,
     game: Picture,
     companion: Picture,
     fresh: bool,
@@ -275,13 +275,13 @@ impl Host {
 
 impl Two {
     fn pointer(&self, id: c_uint) -> i16 {
-        let Some((x, y)) = self.touch.filter(|_| self.panel.is_none()) else {
+        let Some(at) = self.touch.filter(|_| self.panel.is_none()) else {
             return 0;
         };
-        let span = |v: u8, of: i32| ((i32::from(v) * 2 + 1) * 0xfffe / (of * 2) - 0x7fff) as i16;
+        let span = |v: u16| ((i64::from(v) * 2 + 1) * 0xfffe / 0x20000 - 0x7fff) as i16;
         match id {
-            POINTER_X => span(x, crate::DS_W as i32),
-            POINTER_Y => span(y, crate::DS_H as i32 / 2),
+            POINTER_X => span(at.x),
+            POINTER_Y => span(at.y),
             POINTER_PRESSED => 1,
             _ => 0,
         }
@@ -291,14 +291,13 @@ impl Two {
         let Some(panel) = self.panel else {
             return false;
         };
-        let span = |v: u8, of: i32| (i32::from(v) * 2 + 1) * 65535 / (of * 2);
         out.has_dual = 1;
         out.enabled = 1;
         out.screen_w = panel.0 as c_int;
         out.screen_h = panel.1 as c_int;
-        if let Some((x, y)) = self.touch {
-            out.ptr_x = span(x, crate::DS_W as i32);
-            out.ptr_y = span(y, crate::DS_H as i32 / 2);
+        if let Some(at) = self.touch {
+            out.ptr_x = c_int::from(at.x);
+            out.ptr_y = c_int::from(at.y);
         }
         out.ptr_down = c_int::from(self.touch.is_some());
         out.ptr_inside = c_int::from(self.touch.is_some());
@@ -774,7 +773,7 @@ impl RetroCore for LibretroCore {
         }
     }
 
-    fn set_touch(&mut self, at: Option<(u8, u8)>) {
+    fn set_touch(&mut self, at: Option<TouchPoint>) {
         if let Some(two) = &mut self.host.two {
             two.touch = at;
         }
@@ -1071,15 +1070,26 @@ mod tests {
             [POINTER_X, POINTER_Y, POINTER_PRESSED]
                 .map(|id| unsafe { input_state(0, DEVICE_POINTER, 0, id) })
         };
-        let [x, y, pressed] = read(None, Some((0, 0)));
+        let [x, y, pressed] = read(None, Some(TouchPoint::at(0.0, 0.0)));
         assert!(x < -32_500 && y < -32_500, "{x} {y}");
         assert_eq!(pressed, 1);
-        let [x, y, _] = read(None, Some((255, 191)));
+        let [x, y, _] = read(None, Some(TouchPoint::at(1.0, 1.0)));
         assert!(x > 32_500 && y > 32_500, "{x} {y}");
-        let [x, y, _] = read(None, Some((128, 96)));
+        let [x, y, _] = read(None, Some(TouchPoint::at(0.5, 0.5)));
         assert!(x.abs() < 300 && y.abs() < 300, "{x} {y}");
         assert_eq!(read(None, None), [0, 0, 0]);
-        assert_eq!(read(Some((1024, 768)), Some((9, 9))), [0, 0, 0]);
+        let seen: std::collections::HashSet<i16> = (0..960)
+            .map(|px| read(None, Some(TouchPoint::at(f64::from(px) / 960.0, 0.5)))[0])
+            .collect();
+        assert_eq!(
+            seen.len(),
+            960,
+            "two pixels of a finger's path read the same"
+        );
+        assert_eq!(
+            read(Some((1024, 768)), Some(TouchPoint::at(0.1, 0.1))),
+            [0, 0, 0]
+        );
     }
 
     #[test]
@@ -1093,7 +1103,7 @@ mod tests {
             out: Vec::new(),
         };
         let mut dual: DualScreen = unsafe { std::mem::zeroed() };
-        two(Some((255, 191))).describe(&mut dual);
+        two(Some(TouchPoint::at(1.0, 1.0))).describe(&mut dual);
         assert_eq!((dual.screen_w, dual.screen_h), (1024, 768));
         assert_eq!((dual.ptr_down, dual.ptr_inside), (1, 1));
         assert!((65300..=65535).contains(&dual.ptr_x), "{}", dual.ptr_x);

@@ -139,13 +139,16 @@ impl ApplicationHandler for Slot {
     }
 }
 
-fn touch_at(panel: (u32, u32), x: f64, y: f64) -> Option<(u8, u8)> {
+fn touch_at(panel: (u32, u32), x: f64, y: f64) -> Option<slot_retro::TouchPoint> {
     let [rx, ry, rw, rh] = ds_rect(panel);
     let (u, v) = ((x - rx as f64) / rw as f64, (y - ry as f64) / rh as f64);
     if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
         return None;
     }
-    Some(((u * 256.0) as u8, (v * 192.0) as u8))
+    Some(slot_retro::TouchPoint::at(
+        u + 0.5 / rw as f64,
+        v + 0.5 / rh as f64,
+    ))
 }
 
 fn draw_both(

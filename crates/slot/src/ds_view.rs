@@ -171,7 +171,7 @@ fn show(draws: &mut [Draw], tex: TexId) {
     }
 }
 
-pub fn set_touch(session: &Session, at: Option<(u8, u8)>) {
+pub fn set_touch(session: &Session, at: Option<slot_retro::TouchPoint>) {
     let app = session.app();
     if app.companion_seated() {
         let shown = app.bottom_source() == crate::app::BottomSource::Companion;

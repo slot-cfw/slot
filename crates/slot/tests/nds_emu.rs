@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use slot::audio::{AudioSink, StubSink};
 use slot::emu::{CoreState, EmuHandle, Speed};
-use slot_retro::{AvInfo, ButtonMask, CoreError, MockCore, RetroCore};
+use slot_retro::{AvInfo, ButtonMask, CoreError, MockCore, RetroCore, TouchPoint};
 
 fn wait_for(cond: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -42,7 +42,7 @@ fn a_ds_game_publishes_256_by_384_frames() {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Seen {
-    Touch(Option<(u8, u8)>),
+    Touch(Option<TouchPoint>),
     Lid(bool),
     Frame(u16),
 }
@@ -64,7 +64,7 @@ impl RetroCore for Recorder {
     fn video_size(&self) -> (u32, u32) {
         self.inner.video_size()
     }
-    fn set_touch(&mut self, at: Option<(u8, u8)>) {
+    fn set_touch(&mut self, at: Option<TouchPoint>) {
         self.seen.lock().unwrap().push(Seen::Touch(at));
     }
     fn set_lid(&mut self, shut: bool) {
@@ -112,11 +112,13 @@ fn recorder() -> (EmuHandle, Arc<Mutex<Vec<Seen>>>) {
 #[test]
 fn touch_and_lid_reach_the_core_before_the_frame() {
     let (emu, seen) = recorder();
-    emu.set_touch(Some((10, 20)));
+    emu.set_touch(Some(TouchPoint::at(0.1, 0.2)));
     emu.set_lid(true);
     assert!(wait_for(|| {
         let s = seen.lock().unwrap();
-        let touch = s.iter().position(|e| *e == Seen::Touch(Some((10, 20))));
+        let touch = s
+            .iter()
+            .position(|e| *e == Seen::Touch(Some(TouchPoint::at(0.1, 0.2))));
         let lid = s.iter().position(|e| *e == Seen::Lid(true));
         match (touch, lid) {
             (Some(t), Some(l)) => s[t.max(l)..].iter().any(|e| matches!(e, Seen::Frame(_))),

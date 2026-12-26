@@ -22,17 +22,46 @@ fn map(max_x: i32, max_y: i32) -> TouchMap {
     }
 }
 
+fn ds(m: &TouchMap, x: i32, y: i32) -> (u32, u32) {
+    m.point(x, y).cell(256, 192)
+}
+
+#[test]
+fn every_place_on_the_panel_lands_on_its_own_ds_pixel() {
+    let m = map(1023, 767);
+    for x in 0..1024 {
+        assert_eq!(ds(&m, x, 0).0, x as u32 * 256 / 1024, "column {x}");
+    }
+    for y in 0..768 {
+        assert_eq!(ds(&m, 0, y).1, y as u32 * 192 / 768, "row {y}");
+    }
+}
+
+#[test]
+fn a_touch_survives_the_trip_to_the_emulator_whole() {
+    use slot::input::touch::{pack, unpack};
+    use slot_retro::TouchPoint;
+    for at in [
+        None,
+        Some(TouchPoint::at(0.0, 0.0)),
+        Some(TouchPoint::at(0.3, 0.7)),
+        Some(TouchPoint::at(1.0, 1.0)),
+    ] {
+        assert_eq!(unpack(pack(at)), at);
+    }
+}
+
 #[test]
 fn corners_map_to_ds_corners() {
     let m = map(1023, 767);
-    assert_eq!(m.to_ds(0, 0), (0, 0));
-    assert_eq!(m.to_ds(1023, 767), (255, 191));
-    assert_eq!(m.to_ds(512, 384), (128, 96));
+    assert_eq!(ds(&m, 0, 0), (0, 0));
+    assert_eq!(ds(&m, 1023, 767), (255, 191));
+    assert_eq!(ds(&m, 512, 384), (128, 96));
 }
 
 #[test]
 fn out_of_range_clamps() {
-    assert_eq!(map(1023, 767).to_ds(-5, 900), (0, 191));
+    assert_eq!(ds(&map(1023, 767), -5, 900), (0, 191));
 }
 
 #[test]
@@ -41,8 +70,8 @@ fn swapped_axes_are_honoured() {
         swap_xy: true,
         ..map(767, 1023)
     };
-    assert_eq!(m.to_ds(0, 1023), (255, 0));
-    assert_eq!(m.to_ds(767, 0), (0, 191));
+    assert_eq!(ds(&m, 0, 1023), (255, 0));
+    assert_eq!(ds(&m, 767, 0), (0, 191));
 }
 
 #[test]
@@ -52,7 +81,7 @@ fn inverted_axes_are_honoured() {
         invert_y: true,
         ..map(1023, 767)
     };
-    assert_eq!(m.to_ds(0, 0), (255, 191));
+    assert_eq!(ds(&m, 0, 0), (255, 191));
 }
 
 #[test]

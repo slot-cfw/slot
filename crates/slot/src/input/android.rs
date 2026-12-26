@@ -1,4 +1,5 @@
 use slot_input::{Btn, InputSource, Millis, RawEvent};
+use slot_retro::TouchPoint;
 
 const KEYCODE_BACK: i32 = 4;
 const SOURCE_CLASS_JOYSTICK: u32 = 0x10;
@@ -54,26 +55,21 @@ pub fn takes_touch(source: u32) -> bool {
 #[derive(Default)]
 pub struct AndroidTouch {
     down: bool,
-    at: Option<(u8, u8)>,
+    at: Option<TouchPoint>,
 }
 
 impl AndroidTouch {
     pub fn press(&mut self, (x, y): (f32, f32), window: (u32, u32)) {
-        let cell = |v: f32, size: u32, cells: f32| {
-            (v / size.max(1) as f32 * cells).clamp(0.0, cells - 1.0) as u8
-        };
+        let part = |v: f32, size: u32| f64::from(v) / f64::from(size.max(1));
         self.down = true;
-        self.at = Some((
-            cell(x, window.0, slot_gfx::DS_SCREEN_W as f32),
-            cell(y, window.1, slot_gfx::DS_SCREEN_H as f32),
-        ));
+        self.at = Some(TouchPoint::at(part(x, window.0), part(y, window.1)));
     }
 
     pub fn release(&mut self) {
         self.down = false;
     }
 
-    pub fn poll(&mut self) -> Option<(u8, u8)> {
+    pub fn poll(&mut self) -> Option<TouchPoint> {
         let at = self.at;
         if !self.down {
             self.at = None;

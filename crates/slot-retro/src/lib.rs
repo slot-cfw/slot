@@ -16,8 +16,8 @@ mod rumble;
 mod two_screens;
 
 pub use core::{
-    mask_for, AvInfo, ButtonMask, CoreError, RetroCore, GBA_H, GBA_W, HUD_PRESS, MENU_PRESS,
-    QUICK_MENU_PRESS,
+    mask_for, AvInfo, ButtonMask, CoreError, RetroCore, TouchPoint, GBA_H, GBA_W, HUD_PRESS,
+    MENU_PRESS, QUICK_MENU_PRESS,
 };
 pub use dsperate::{DsperateCore, DS_H, DS_W};
 pub use ffi::{NETPACKET_BROADCAST, NETPACKET_RELIABLE};
