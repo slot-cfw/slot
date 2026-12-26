@@ -402,6 +402,19 @@ fn the_back_buttons_lead_a_pair_and_round_trip() {
 }
 
 #[test]
+fn the_logo_button_leads_a_pair_and_round_trips() {
+    let d = card();
+    let mut keys = ShortcutKeys::default();
+    keys.set(Shortcut::Guide, plain(Device::Logo));
+    keys.set(Shortcut::Reset, Binding::pair(Device::A, Device::Logo));
+    write_shortcuts(d.path(), &keys).unwrap();
+    let read = read_shortcuts(d.path());
+    assert_eq!(read, keys);
+    assert_eq!(Binding::text(read.get(Shortcut::Guide)), "LOGO");
+    assert_eq!(Binding::text(read.get(Shortcut::Reset)), "LOGO+A");
+}
+
+#[test]
 fn the_pokedaisy_shortcuts_are_saved_only_where_it_is_built_in() {
     let d = card();
     let mut keys = ShortcutKeys::default();

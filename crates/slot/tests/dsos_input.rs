@@ -99,6 +99,7 @@ fn the_ds_plus_buttons_map_by_the_codes_it_sends() {
         (0x13a, Btn::Select),
         (0x13b, Btn::Start),
         (0x135, Btn::Menu),
+        (0x13c, Btn::Logo),
         (115, Btn::VolUp),
         (114, Btn::VolDown),
         (116, Btn::Power),
@@ -109,8 +110,8 @@ fn the_ds_plus_buttons_map_by_the_codes_it_sends() {
 }
 
 #[test]
-fn f_and_the_stick_press_do_nothing_yet() {
-    for code in [0x13c, 0x13d, 0x13e] {
+fn the_stick_presses_do_nothing_yet() {
+    for code in [0x13d, 0x13e] {
         assert_eq!(Keymap::DsOs.btn(code), None, "code {code:#x}");
     }
 }

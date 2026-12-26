@@ -23,6 +23,7 @@ pub enum Btn {
     F2,
     Lc,
     Rc,
+    Logo,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

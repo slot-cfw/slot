@@ -253,6 +253,7 @@ pub fn dsos_code_to_btn(code: u16) -> Option<Btn> {
         0x13a => Btn::Select,
         0x13b => Btn::Start,
         0x135 => Btn::Menu,
+        0x13c => Btn::Logo,
         0x220 => Btn::Up,
         0x221 => Btn::Down,
         0x222 => Btn::Left,

@@ -272,7 +272,7 @@ fn anywhere(action: Action) -> bool {
 fn leads(b: Btn) -> bool {
     matches!(
         b,
-        Btn::Select | Btn::Start | Btn::Menu | Btn::F1 | Btn::F2 | Btn::Lc | Btn::Rc
+        Btn::Select | Btn::Start | Btn::Menu | Btn::F1 | Btn::F2 | Btn::Lc | Btn::Rc | Btn::Logo
     )
 }
 
