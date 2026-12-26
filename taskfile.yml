@@ -53,7 +53,6 @@ tasks:
       - cargo test -p slot-gfx --test pipeline
       - cargo test -p slot-ui --test render_row_edges
       - cargo test -p slot-retro --test options --test netpacket --test libretro
-      - task: test:nds
 
   test:nds:
     desc: >-
