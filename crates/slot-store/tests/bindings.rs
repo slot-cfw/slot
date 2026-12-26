@@ -350,3 +350,18 @@ fn collection_rows_round_trip() {
     );
     assert_eq!(back, keys);
 }
+
+#[test]
+fn menu_starts_unbound_and_round_trips_through_the_file() {
+    let d = card();
+    assert_eq!(ShortcutKeys::default().get(Shortcut::Menu), None);
+    let mut keys = ShortcutKeys::default();
+    keys.set(Shortcut::Menu, with(Modifier::Select, Device::Start));
+    write_shortcuts(d.path(), &keys).unwrap();
+    let path = d.path().join("Config/shortcuts.txt");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("menu=select+start\n"), "{text}");
+    assert_eq!(read_shortcuts(d.path()), keys);
+    std::fs::write(&path, "save_state=select+r1\n").unwrap();
+    assert_eq!(read_shortcuts(d.path()).get(Shortcut::Menu), None);
+}

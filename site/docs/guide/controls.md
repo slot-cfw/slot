@@ -25,6 +25,8 @@ Shortcuts and shelf keys take a single button or two held together, like <kbd>L1
 
 <kbd>SELECT</kbd>, <kbd>START</kbd> and <kbd>MENU</kbd> only work as the first button of a chord.
 
+**Menu** puts everything <kbd>MENU</kbd> does on another button or chord: tap, double tap and hold. <kbd>MENU</kbd> itself always keeps working.
+
 If two rows end up on the same button, both get a warning triangle and slot shows a toast saying what it clashes with.
 
 ## How chords work in game

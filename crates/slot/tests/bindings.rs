@@ -164,6 +164,8 @@ fn reset_all_on_the_shortcut_and_shelf_pages_resets_only_that_page() {
         tap(&mut s, &mut now, Btn::Down);
     }
     tap(&mut s, &mut now, Btn::A);
+    assert_eq!(s.app().quick_menu(), Some(QuickRow::ScMenu));
+    tap(&mut s, &mut now, Btn::Down);
     assert_eq!(s.app().quick_menu(), Some(QuickRow::ScSave));
     tap(&mut s, &mut now, Btn::X);
     tap(&mut s, &mut now, Btn::Y);
@@ -352,6 +354,8 @@ fn shortcuts_are_set_from_the_main_menu_and_saved_for_every_game_at_once() {
     }
     assert_eq!(s.app().quick_menu(), Some(QuickRow::Shortcuts));
     tap(&mut s, &mut now, Btn::A);
+    assert_eq!(s.app().quick_menu(), Some(QuickRow::ScMenu));
+    tap(&mut s, &mut now, Btn::Down);
     assert_eq!(s.app().quick_menu(), Some(QuickRow::ScSave));
     tap(&mut s, &mut now, Btn::A);
     assert!(s.app().capturing());
@@ -463,6 +467,8 @@ fn to_shortcuts(s: &mut Session, now: &mut Millis) {
     }
     assert_eq!(s.app().quick_menu(), Some(QuickRow::Shortcuts));
     tap(s, now, Btn::A);
+    assert_eq!(s.app().quick_menu(), Some(QuickRow::ScMenu));
+    tap(s, now, Btn::Down);
     assert_eq!(s.app().quick_menu(), Some(QuickRow::ScSave));
 }
 
@@ -895,10 +901,12 @@ fn binding_fast_forward_toggle_to_r2_takes_it_from_fast_forward_without_a_toast(
     let d = shelf_card();
     let (mut s, mut now) = on_shelf(d.path());
     to_shortcuts(&mut s, &mut now);
-    for _ in 0..QuickRow::ScFastForwardToggle.position(&[]) {
-        tap(&mut s, &mut now, Btn::Down);
-    }
-    assert_eq!(s.app().quick_menu(), Some(QuickRow::ScFastForwardToggle));
+    common::reach(
+        &mut s,
+        QuickRow::ScFastForwardToggle,
+        |s| s.app().quick_menu(),
+        |s| tap(s, &mut now, Btn::Down),
+    );
     tap(&mut s, &mut now, Btn::A);
     step(&mut s, &mut now, &[RawEvent::Down(Btn::R2)]);
     step(&mut s, &mut now, &[RawEvent::Up(Btn::R2)]);
@@ -981,4 +989,249 @@ fn reset_all_on_the_collections_page_leaves_the_shelf_page_alone() {
         back.get(CarouselAction::PreviousShelf),
         Binding::plain(Device::X)
     );
+}
+
+fn menu_on(binding: Option<Binding>) -> ShortcutKeys {
+    let mut keys = ShortcutKeys::default();
+    keys.set(Shortcut::Menu, binding);
+    keys
+}
+
+fn hold(s: &mut Session, now: &mut Millis, btn: Btn, frames: usize) {
+    step(s, now, &[RawEvent::Down(btn)]);
+    for _ in 0..frames {
+        step(s, now, &[]);
+    }
+    step(s, now, &[RawEvent::Up(btn)]);
+}
+
+fn start_playing(s: &mut Session, now: &mut Millis) {
+    s.app_mut().apply(Action::Insert);
+    for _ in 0..2000 {
+        step(s, now, &[]);
+        if matches!(s.app().phase(), Phase::Playing { .. }) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("never started playing: {:?}", s.app().phase());
+}
+
+fn playing_with_a_state(s: &mut Session, now: &mut Millis) {
+    start_playing(s, now);
+    chord(s, now, Btn::Select, Btn::R1);
+    for _ in 0..300 {
+        step(s, now, &[]);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn the_menu_row_reads_menu_until_it_is_bound() {
+    let (_d, mut a) = shelf_app();
+    assert_eq!(a.bound_text(QuickRow::ScMenu), "MENU");
+    controls_at(&mut a, QuickRow::ScMenu);
+    bind(
+        &mut a,
+        &[RawEvent::Down(Btn::Select), RawEvent::Down(Btn::Start)],
+    );
+    assert_eq!(a.bound_text(QuickRow::ScMenu), "SEL+START");
+    press(&mut a, Btn::X);
+    assert_eq!(a.bound_text(QuickRow::ScMenu), "MENU");
+    assert_eq!(a.shortcuts().get(Shortcut::Menu), None);
+}
+
+#[test]
+fn pressing_menu_while_recording_the_menu_row_puts_it_back() {
+    let (_d, mut a) = shelf_app();
+    controls_at(&mut a, QuickRow::ScMenu);
+    bind(
+        &mut a,
+        &[RawEvent::Down(Btn::Start), RawEvent::Up(Btn::Start)],
+    );
+    assert_eq!(
+        a.shortcuts().get(Shortcut::Menu),
+        Binding::plain(Device::Start)
+    );
+    bind(&mut a, &[RawEvent::Down(Btn::Menu)]);
+    assert_eq!(a.shortcuts().get(Shortcut::Menu), None);
+}
+
+#[test]
+fn recording_the_menu_row_does_not_leave_the_page() {
+    let d = shelf_card();
+    let (mut s, mut now) = on_shelf(d.path());
+    to_shortcuts(&mut s, &mut now);
+    tap(&mut s, &mut now, Btn::Up);
+    assert_eq!(s.app().quick_menu(), Some(QuickRow::ScMenu));
+    tap(&mut s, &mut now, Btn::A);
+    chord(&mut s, &mut now, Btn::Select, Btn::Start);
+    assert_eq!(
+        read_shortcuts(d.path()).get(Shortcut::Menu),
+        Binding::with(Modifier::Select, Device::Start)
+    );
+    assert_eq!(s.app().quick_menu(), Some(QuickRow::ScMenu));
+    tap(&mut s, &mut now, Btn::A);
+    assert!(s.app().capturing());
+    tap(&mut s, &mut now, Btn::Menu);
+    assert_eq!(s.app().shortcuts().get(Shortcut::Menu), None);
+    assert_eq!(s.app().quick_menu(), Some(QuickRow::ScMenu));
+}
+
+#[test]
+fn a_bound_chord_opens_and_closes_settings_from_the_shelf() {
+    let (_d, mut s, mut now) = shelf_with(menu_on(Binding::with(Modifier::Select, Device::Start)));
+    chord(&mut s, &mut now, Btn::Select, Btn::Start);
+    assert!(s.app().quick_menu().is_some());
+    chord(&mut s, &mut now, Btn::Select, Btn::Start);
+    assert!(s.app().quick_menu().is_none());
+    assert!(matches!(s.app().phase(), Phase::Shelf));
+}
+
+#[test]
+fn a_bound_button_opens_the_menu_and_ejects_in_game() {
+    let (_d, mut s, mut now) = shelf_with(menu_on(Binding::plain(Device::X)));
+    playing_with_a_state(&mut s, &mut now);
+    tap(&mut s, &mut now, Btn::X);
+    assert!(s.app().in_game_menu().is_some());
+    tap(&mut s, &mut now, Btn::B);
+    assert!(s.app().in_game_menu().is_none());
+    hold(&mut s, &mut now, Btn::X, 70);
+    assert!(
+        !matches!(s.app().phase(), Phase::Playing { .. }),
+        "holding the bound button did not eject"
+    );
+}
+
+#[test]
+fn a_double_tap_of_the_bound_button_opens_the_save_states() {
+    let (_d, mut s, mut now) = shelf_with(menu_on(Binding::plain(Device::X)));
+    playing_with_a_state(&mut s, &mut now);
+    for _ in 0..2 {
+        step(&mut s, &mut now, &[RawEvent::Down(Btn::X)]);
+        step(&mut s, &mut now, &[RawEvent::Up(Btn::X)]);
+        step(&mut s, &mut now, &[]);
+    }
+    assert!(
+        matches!(s.app().phase(), Phase::Polaroids { .. }),
+        "{:?}",
+        s.app().phase()
+    );
+}
+
+#[test]
+fn the_menu_row_clashes_with_a_shelf_key_and_a_game_button() {
+    let clash = |binding| {
+        slot::input::Table::new(
+            &Controls::default(),
+            &menu_on(binding),
+            &CarouselKeys::default(),
+        )
+        .clash(QuickRow::ScMenu)
+    };
+    assert!(clash(Binding::plain(Device::Y)).is_some());
+    assert!(clash(Binding::plain(Device::A)).is_some());
+    assert_eq!(clash(Binding::with(Modifier::Select, Device::Start)), None);
+    assert_eq!(clash(None), None);
+}
+
+fn controls_at(a: &mut App, row: QuickRow) {
+    for _ in 0..4 {
+        if a.quick_menu().is_none() {
+            break;
+        }
+        press(a, Btn::B);
+    }
+    a.apply(Action::QuickMenu);
+    let mut path = vec![row];
+    while let Some(parent) = path.last().and_then(|r| r.parent()) {
+        path.push(parent);
+    }
+    for (depth, step) in path.iter().rev().enumerate() {
+        if depth > 0 {
+            press(a, Btn::A);
+        }
+        for _ in 0..step.position(&a.hidden_rows()) {
+            press(a, Btn::Down);
+        }
+    }
+    assert_eq!(a.quick_menu(), Some(row));
+}
+
+fn shelf_app() -> (TempDir, App) {
+    let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
+    clocked(d.path());
+    let (a, _) = common::app_booting_at(d.path(), common::CLOCK_IS_SET);
+    assert!(matches!(a.phase(), Phase::Shelf), "{:?}", a.phase());
+    (d, a)
+}
+
+fn selecting_with_menu_on(button: Device) -> (TempDir, Session, Millis) {
+    let (d, mut s, mut now) = shelf_with(menu_on(Binding::plain(button)));
+    hold(&mut s, &mut now, Btn::Select, 45);
+    assert!(
+        matches!(s.app().edit(), Some(slot::editing::Edit::Selecting { .. })),
+        "holding SELECT did not start selecting"
+    );
+    (d, s, now)
+}
+
+#[test]
+fn a_bound_start_still_finishes_a_selection_and_the_name_keyboard_keeps_its_button() {
+    let (_d, mut s, mut now) = selecting_with_menu_on(Device::Start);
+    tap(&mut s, &mut now, Btn::Start);
+    assert!(
+        matches!(s.app().edit(), Some(slot::editing::Edit::Choosing { .. })),
+        "START did not go on to choosing a collection"
+    );
+    for _ in 0..20 {
+        if s.app().keyboard().is_some() {
+            break;
+        }
+        tap(&mut s, &mut now, Btn::Down);
+        tap(&mut s, &mut now, Btn::A);
+    }
+    assert!(s.app().keyboard().is_some(), "no keyboard to type a name");
+    tap(&mut s, &mut now, Btn::Start);
+    assert!(
+        s.app().keyboard().is_none_or(|k| !k.help()),
+        "START opened the keyboard help"
+    );
+}
+
+#[test]
+fn a_bound_b_still_cancels_a_selection() {
+    let (_d, mut s, mut now) = selecting_with_menu_on(Device::B);
+    tap(&mut s, &mut now, Btn::B);
+    assert!(s.app().edit().is_none());
+    assert!(s.app().quick_menu().is_none());
+}
+
+#[test]
+fn a_menu_pair_on_shelf_keys_is_flagged_only_when_a_game_shortcut_takes_a_button() {
+    let mut keys = menu_on(Binding::pair(Device::L2, Device::R2));
+    let clash = |keys: &ShortcutKeys, row| {
+        slot::input::Table::new(&Controls::default(), keys, &CarouselKeys::default()).clash(row)
+    };
+    assert_eq!(
+        clash(&keys, QuickRow::ScMenu),
+        Some(QuickRow::ScFastForward)
+    );
+    keys.set(Shortcut::FastForward, None);
+    assert_eq!(clash(&keys, QuickRow::ScMenu), Some(QuickRow::ScRewind));
+    keys.set(Shortcut::Rewind, None);
+    assert_eq!(clash(&keys, QuickRow::ScMenu), None);
+    assert_eq!(clash(&keys, QuickRow::CollPrev), None);
+    keys.set(Shortcut::Menu, Binding::plain(Device::L2));
+    assert_eq!(clash(&keys, QuickRow::ScMenu), Some(QuickRow::CollPrev));
+}
+
+#[test]
+fn a_menu_pair_on_the_triggers_opens_settings_and_leaves_the_triggers_alone() {
+    let mut keys = menu_on(Binding::pair(Device::L2, Device::R2));
+    keys.set(Shortcut::FastForward, None);
+    keys.set(Shortcut::Rewind, None);
+    let (_d, mut s, mut now) = shelf_with(keys);
+    chord(&mut s, &mut now, Btn::L2, Btn::R2);
+    assert!(s.app().quick_menu().is_some());
 }

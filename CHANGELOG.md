@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.2](https://github.com/slot-cfw/slot/releases/tag/v1.16.2)
+
+- MENU can be put on another button or chord in Settings → Controls → Shortcuts. It opens the menu, opens save states and ejects just like MENU, which keeps working too.
+
 ## [1.16.1](https://github.com/slot-cfw/slot/releases/tag/v1.16.1)
 
 - The RG SP, RG 34XX and RG 34XXSP now get updates from slot's new release line, starting with 1.17.0. Every other device stays on 1.16.1, the last version for it.

@@ -227,6 +227,9 @@ impl Session {
         let latched = self.gestures.ff_latched();
         self.gestures.set_context(self.app.input_context());
         let mut entries = self.app.binding_table().entries();
+        if self.app.wants_plain_buttons() {
+            entries.retain(|e| e.action != Action::MenuButton || e.chord.modifier.is_some());
+        }
         if self.app.restart_chord() {
             entries.insert(
                 0,

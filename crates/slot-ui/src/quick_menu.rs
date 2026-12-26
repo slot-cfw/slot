@@ -124,6 +124,7 @@ pub enum QuickRow {
     Blending,
     Guide,
     ScGuide,
+    ScMenu,
     Network,
     Wifi,
     WifiPower,
@@ -149,7 +150,7 @@ pub enum QuickRow {
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 135 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 136 + cfg!(feature = "nds") as usize] = [
         QuickRow::FastForward,
         QuickRow::FastForwardSound,
         QuickRow::Screen,
@@ -265,6 +266,7 @@ impl QuickRow {
         QuickRow::Blending,
         QuickRow::Guide,
         QuickRow::ScGuide,
+        QuickRow::ScMenu,
         QuickRow::Network,
         QuickRow::Wifi,
         QuickRow::WifiPower,
@@ -385,7 +387,8 @@ impl QuickRow {
         QuickRow::GameTurboB,
     ];
 
-    pub const SHORTCUTS: [QuickRow; 19] = [
+    pub const SHORTCUTS: [QuickRow; 20] = [
+        QuickRow::ScMenu,
         QuickRow::ScSave,
         QuickRow::ScLoad,
         QuickRow::ScReset,
@@ -610,7 +613,7 @@ impl QuickRow {
             QuickRow::PlayScreen => Some(QuickRow::Settings),
             QuickRow::Shader => Some(QuickRow::PlayScreen),
             QuickRow::GameUp => Some(QuickRow::ControlsInGame),
-            QuickRow::ScSave => Some(QuickRow::Shortcuts),
+            QuickRow::ScMenu => Some(QuickRow::Shortcuts),
             QuickRow::Theme => Some(QuickRow::General),
             QuickRow::Wifi => Some(QuickRow::System),
             QuickRow::Server => Some(QuickRow::Network),
@@ -784,7 +787,8 @@ impl QuickRow {
             | QuickRow::ScSunlightUp
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
-            | QuickRow::ScGuide => self.shortcut().map_or("", Shortcut::label),
+            | QuickRow::ScGuide
+            | QuickRow::ScMenu => self.shortcut().map_or("", Shortcut::label),
             QuickRow::ShelfPrev
             | QuickRow::ShelfNext
             | QuickRow::ShelfFavorite
@@ -906,6 +910,7 @@ impl QuickRow {
             QuickRow::ScSunlightDown => Shortcut::SunlightDown,
             QuickRow::ScReset => Shortcut::Reset,
             QuickRow::ScGuide => Shortcut::Guide,
+            QuickRow::ScMenu => Shortcut::Menu,
             _ => return None,
         })
     }

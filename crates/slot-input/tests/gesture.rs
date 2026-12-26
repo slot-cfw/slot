@@ -1201,3 +1201,191 @@ fn y_in_game_is_untouched() {
     assert_eq!(g.feed(Down(Y), 0), vec![GbaDown(Y)]);
     assert!(g.tick(slot_input::FAVORITE_HOLD_MS).is_empty());
 }
+
+fn menu_on(modifier: Option<Mod>, button: Btn, context: Context) -> Gestures {
+    let mut g = Gestures::new();
+    let mut shortcuts = today();
+    shortcuts.push((Chord { modifier, button }, MenuButton));
+    g.set_shortcuts(shortcuts);
+    g.set_context(context);
+    g
+}
+
+#[test]
+fn a_bound_button_taps_as_menu() {
+    let mut g = menu_on(None, X, Context::Game);
+    assert_eq!(g.feed(Down(X), 0), vec![]);
+    assert_eq!(g.feed(Up(X), 100), vec![QuickMenu]);
+    assert_eq!(g.tick(5000), vec![]);
+}
+
+#[test]
+fn a_bound_button_double_taps_across_the_menu_opening() {
+    let mut g = menu_on(None, X, Context::Game);
+    g.feed(Down(X), 0);
+    g.feed(Up(X), 100);
+    g.set_context(Context::Menu);
+    assert_eq!(g.feed(Down(X), 200), vec![Polaroids]);
+    assert_eq!(g.feed(Up(X), 250), vec![]);
+}
+
+#[test]
+fn a_bound_button_held_ejects_once() {
+    let mut g = menu_on(None, X, Context::Game);
+    g.feed(Down(X), 0);
+    assert_eq!(g.tick(MENU_HOLD_MS - 1), vec![]);
+    assert_eq!(g.tick(MENU_HOLD_MS), vec![Eject]);
+    assert_eq!(g.tick(2000), vec![]);
+    assert_eq!(g.feed(Up(X), 2100), vec![]);
+}
+
+#[test]
+fn a_bound_button_does_nothing_later_in_a_menu() {
+    let mut g = menu_on(None, X, Context::Menu);
+    assert_eq!(g.feed(Down(X), 1000), vec![GbaDown(X)]);
+    assert_eq!(g.feed(Up(X), 1050), vec![GbaUp(X)]);
+}
+
+#[test]
+fn a_bound_select_chord_is_menu_everywhere() {
+    for context in [Context::Game, Context::Shelf, Context::Menu] {
+        let mut g = menu_on(Some(Mod::Select), Start, context);
+        assert_eq!(g.feed(Down(Select), 0), vec![], "{context:?}");
+        assert_eq!(g.feed(Down(Start), 50), vec![], "{context:?}");
+        assert_eq!(g.feed(Up(Start), 120), vec![QuickMenu], "{context:?}");
+        assert_eq!(g.feed(Up(Select), 200), vec![], "{context:?}");
+        assert_eq!(g.tick(5000), vec![], "{context:?}");
+    }
+}
+
+#[test]
+fn a_bound_chord_ends_on_either_release() {
+    let mut g = menu_on(Some(Mod::Select), Start, Context::Game);
+    g.feed(Down(Select), 0);
+    g.feed(Down(Start), 50);
+    assert_eq!(g.feed(Up(Select), 120), vec![QuickMenu]);
+    assert_eq!(g.feed(Up(Start), 200), vec![]);
+    assert_eq!(g.tick(5000), vec![]);
+}
+
+#[test]
+fn a_bound_chord_hold_counts_from_the_second_button() {
+    let mut g = menu_on(Some(Mod::Select), Start, Context::Game);
+    g.feed(Down(Select), 0);
+    g.feed(Down(Start), 400);
+    assert_eq!(g.tick(1399), vec![]);
+    assert_eq!(g.tick(1400), vec![Eject]);
+}
+
+#[test]
+fn letting_go_of_a_bound_chord_early_ejects_nothing() {
+    let mut g = menu_on(Some(Mod::Select), Start, Context::Game);
+    g.feed(Down(Select), 0);
+    g.feed(Down(Start), 50);
+    assert_eq!(g.feed(Up(Select), 600), vec![]);
+    assert_eq!(g.tick(1100), vec![]);
+}
+
+#[test]
+fn a_bound_select_chord_double_taps_with_select_still_held() {
+    let mut g = menu_on(Some(Mod::Select), Start, Context::Game);
+    g.feed(Down(Select), 0);
+    g.feed(Down(Start), 50);
+    assert_eq!(g.feed(Up(Start), 120), vec![QuickMenu]);
+    g.set_context(Context::Menu);
+    assert_eq!(g.feed(Down(Start), 250), vec![Polaroids]);
+    assert_eq!(g.feed(Up(Start), 300), vec![]);
+    assert_eq!(g.feed(Up(Select), 350), vec![]);
+}
+
+#[test]
+fn a_bound_start_chord_is_menu() {
+    let mut g = menu_on(Some(Mod::Button(Start)), X, Context::Game);
+    g.feed(Down(Start), 0);
+    assert_eq!(g.feed(Down(X), 50), vec![]);
+    assert_eq!(g.feed(Up(X), 120), vec![QuickMenu]);
+    assert_eq!(g.feed(Up(Start), 200), vec![GbaUp(Start)]);
+}
+
+#[test]
+fn a_bound_start_chord_released_start_first_lets_the_game_have_start_back() {
+    let mut g = menu_on(Some(Mod::Button(Start)), X, Context::Game);
+    g.feed(Down(Start), 0);
+    g.feed(Down(X), 50);
+    assert_eq!(g.feed(Up(Start), 120), vec![QuickMenu, GbaUp(Start)]);
+    assert_eq!(g.feed(Up(X), 200), vec![]);
+}
+
+#[test]
+fn a_bound_plain_pair_is_menu_in_either_order() {
+    let mut g = menu_on(Some(Mod::Button(L1)), R1, Context::Game);
+    g.feed(Down(R1), 0);
+    assert_eq!(g.feed(Down(L1), 50), vec![]);
+    assert_eq!(g.feed(Up(L1), 120), vec![QuickMenu]);
+}
+
+#[test]
+fn a_bound_start_on_the_shelf_only_opens_the_menu() {
+    let mut g = menu_on(None, Start, Context::Shelf);
+    assert_eq!(g.feed(Down(Start), 0), vec![]);
+    assert_eq!(g.feed(Up(Start), 100), vec![QuickMenu]);
+}
+
+#[test]
+fn a_bound_select_on_the_shelf_only_opens_the_menu() {
+    let mut g = menu_on(None, Select, Context::Shelf);
+    assert_eq!(g.feed(Down(Select), 0), vec![]);
+    assert_eq!(g.feed(Up(Select), 100), vec![QuickMenu]);
+    assert_eq!(g.tick(5000), vec![]);
+}
+
+#[test]
+fn menu_and_the_bound_button_together_eject_once() {
+    let mut g = menu_on(None, X, Context::Game);
+    let mut log = g.feed(Down(X), 0);
+    log.extend(g.feed(Down(Menu), 100));
+    log.extend(g.tick(1000));
+    log.extend(g.tick(1200));
+    log.extend(g.feed(Up(X), 1300));
+    log.extend(g.feed(Up(Menu), 1400));
+    assert_eq!(log, vec![Eject]);
+}
+
+#[test]
+fn the_bound_button_under_a_held_menu_does_nothing_of_its_own() {
+    let mut g = menu_on(None, X, Context::Game);
+    let mut log = g.feed(Down(Menu), 0);
+    log.extend(g.feed(Down(X), 100));
+    log.extend(g.feed(Up(X), 200));
+    log.extend(g.feed(Up(Menu), 300));
+    assert_eq!(log, vec![MenuChordDown(X), MenuChordUp(X)]);
+}
+
+#[test]
+fn a_bound_press_is_not_the_menu_half_of_a_chord() {
+    let mut g = menu_on(None, X, Context::Game);
+    g.feed(Down(X), 0);
+    assert_eq!(g.feed(Down(A), 50), vec![GbaDown(A)]);
+}
+
+#[test]
+fn a_capture_forgets_a_bound_press() {
+    let mut g = menu_on(None, X, Context::Game);
+    g.feed(Down(X), 0);
+    g.observe(Up(X));
+    assert_eq!(g.tick(5000), vec![]);
+}
+
+#[test]
+fn another_button_during_a_bound_press_calls_it_off() {
+    let mut g = menu_on(Some(Mod::Select), Start, Context::Game);
+    g.feed(Down(Select), 0);
+    g.feed(Down(Start), 50);
+    g.feed(Down(A), 100);
+    assert_eq!(g.tick(5000), vec![]);
+    assert_eq!(g.feed(Up(Start), 5100), vec![]);
+    let mut g = menu_on(None, X, Context::Game);
+    g.feed(Down(X), 0);
+    g.feed(Down(A), 50);
+    assert_eq!(g.feed(Up(X), 100), vec![]);
+}

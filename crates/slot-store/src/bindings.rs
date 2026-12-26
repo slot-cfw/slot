@@ -329,10 +329,11 @@ pub enum Shortcut {
     SunlightDown,
     Reset,
     Guide,
+    Menu,
 }
 
 impl Shortcut {
-    pub const ALL: [Shortcut; 19] = [
+    pub const ALL: [Shortcut; 20] = [
         Shortcut::SaveState,
         Shortcut::LoadState,
         Shortcut::Screenshot,
@@ -352,6 +353,7 @@ impl Shortcut {
         Shortcut::SunlightDown,
         Shortcut::Reset,
         Shortcut::Guide,
+        Shortcut::Menu,
     ];
 
     pub fn label(self) -> &'static str {
@@ -375,6 +377,7 @@ impl Shortcut {
             Shortcut::SunlightDown => "Sunlight Down",
             Shortcut::Reset => "Reset Game",
             Shortcut::Guide => "Guide",
+            Shortcut::Menu => "Menu",
         }
     }
 
@@ -399,6 +402,7 @@ impl Shortcut {
             Shortcut::SunlightDown => "sunlight_down",
             Shortcut::Reset => "reset",
             Shortcut::Guide => "guide",
+            Shortcut::Menu => "menu",
         }
     }
 
@@ -420,9 +424,11 @@ impl Shortcut {
             Shortcut::FastForward => Binding::plain(Device::R2),
             Shortcut::FastForwardToggle => None,
             Shortcut::Rewind => Binding::plain(Device::L2),
-            Shortcut::SunlightUp | Shortcut::SunlightDown | Shortcut::Reset | Shortcut::Guide => {
-                None
-            }
+            Shortcut::SunlightUp
+            | Shortcut::SunlightDown
+            | Shortcut::Reset
+            | Shortcut::Guide
+            | Shortcut::Menu => None,
         }
     }
 
@@ -476,7 +482,7 @@ impl Controls {
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct ShortcutKeys {
-    keys: [Option<Binding>; 19],
+    keys: [Option<Binding>; 20],
 }
 
 impl Default for ShortcutKeys {

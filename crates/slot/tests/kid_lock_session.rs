@@ -14,7 +14,12 @@ fn step(s: &mut Session, now: &mut Millis, ev: Option<RawEvent>) {
 }
 
 fn locked_game() -> (tempfile::TempDir, Session, Millis) {
+    locked_game_on(|_| {})
+}
+
+fn locked_game_on(setup: impl Fn(&tempfile::TempDir)) -> (tempfile::TempDir, Session, Millis) {
     let d = common::tmp_root_with_carts(&["Emerald", "Fusion"]);
+    setup(&d);
     write_slot_state(
         d.path(),
         &SlotState {
@@ -103,4 +108,54 @@ fn releasing_the_chord_opens_nothing() {
         slot_store::read_slot_state(d.path()).favorites.len(),
         favorites
     );
+}
+
+fn menu_on_select_start(d: &tempfile::TempDir) {
+    let mut keys = slot_store::ShortcutKeys::default();
+    keys.set(
+        slot_store::Shortcut::Menu,
+        slot_store::Binding::with(slot_store::Modifier::Select, slot_store::Device::Start),
+    );
+    slot_store::write_shortcuts(d.path(), &keys).expect("write shortcuts");
+}
+
+#[test]
+fn a_bound_menu_tap_ejects_in_kid_mode() {
+    let (_d, mut s, mut now) = locked_game_on(menu_on_select_start);
+    for ev in [
+        RawEvent::Down(Btn::Select),
+        RawEvent::Down(Btn::Start),
+        RawEvent::Up(Btn::Start),
+        RawEvent::Up(Btn::Select),
+    ] {
+        assert!(matches!(s.app().phase(), Phase::Playing { .. }) || matches!(ev, RawEvent::Up(_)));
+        step(&mut s, &mut now, Some(ev));
+    }
+    step(&mut s, &mut now, None);
+    assert!(
+        !matches!(s.app().phase(), Phase::Playing { .. }),
+        "{:?}",
+        s.app().phase()
+    );
+}
+
+#[test]
+fn kid_mode_keeps_the_menu_binding_and_no_other_shortcut() {
+    let mut keys = slot_store::ShortcutKeys::default();
+    keys.set(
+        slot_store::Shortcut::Menu,
+        slot_store::Binding::with(slot_store::Modifier::Select, slot_store::Device::Start),
+    );
+    for mode in [KidMode::Shelves, KidMode::OneShelf] {
+        let entries = slot::input::Table::kid(
+            &slot_store::Controls::default(),
+            &keys,
+            &slot_store::CarouselKeys::default(),
+            mode,
+        )
+        .entries();
+        let has = |action| entries.iter().any(|e| e.action == action);
+        assert!(has(slot_input::Action::MenuButton), "{mode:?}");
+        assert!(!has(slot_input::Action::SaveState), "{mode:?}");
+    }
 }
