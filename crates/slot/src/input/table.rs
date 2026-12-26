@@ -77,7 +77,7 @@ impl Table {
                                 | Action::NextCollection
                         )
                 }
-                (Some(a), false) => a == Action::MenuButton,
+                (Some(a), false) => a == Action::MenuButton && !uses_triggers(r.binding),
             })
             .collect();
         for (button, row, action) in [
@@ -146,6 +146,12 @@ fn shelf_action(a: CarouselAction) -> Action {
         CarouselAction::PreviousCollection => Action::PreviousCollection,
         CarouselAction::NextCollection => Action::NextCollection,
     }
+}
+
+fn uses_triggers(binding: Binding) -> bool {
+    [Device::L2, Device::R2]
+        .into_iter()
+        .any(|d| binding.button == d || binding.modifier == Some(Modifier::Button(d)))
 }
 
 fn overlaps(pair: Binding, single: Binding) -> bool {

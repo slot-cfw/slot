@@ -159,3 +159,30 @@ fn kid_mode_keeps_the_menu_binding_and_no_other_shortcut() {
         assert!(!has(slot_input::Action::SaveState), "{mode:?}");
     }
 }
+
+#[test]
+fn a_menu_binding_on_l2_or_r2_does_nothing_in_kid_mode() {
+    use slot_store::{Binding, Device, Modifier};
+    for binding in [
+        Binding::pair(Device::L2, Device::R2),
+        Binding::pair(Device::L1, Device::L2),
+        Binding::with(Modifier::Select, Device::R2),
+        Binding::plain(Device::L2),
+    ] {
+        let mut keys = slot_store::ShortcutKeys::default();
+        keys.set(slot_store::Shortcut::Menu, binding);
+        for mode in [KidMode::Shelves, KidMode::OneShelf] {
+            let entries = slot::input::Table::kid(
+                &slot_store::Controls::default(),
+                &keys,
+                &slot_store::CarouselKeys::default(),
+                mode,
+            )
+            .entries();
+            let has = |action| entries.iter().any(|e| e.action == action);
+            assert!(!has(slot_input::Action::MenuButton), "{binding:?} {mode:?}");
+            assert!(has(slot_input::Action::BrightnessDown), "{binding:?}");
+            assert!(has(slot_input::Action::BrightnessUp), "{binding:?}");
+        }
+    }
+}
