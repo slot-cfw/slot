@@ -362,10 +362,11 @@ pub enum Shortcut {
     PokedaisyMenu,
     PokedaisyQuick,
     PokedaisyHud,
+    Menu,
 }
 
 impl Shortcut {
-    pub const ALL: [Shortcut; 20] = [
+    pub const ALL: [Shortcut; 21] = [
         Shortcut::SaveState,
         Shortcut::LoadState,
         Shortcut::Screenshot,
@@ -386,6 +387,7 @@ impl Shortcut {
         Shortcut::PokedaisyMenu,
         Shortcut::PokedaisyQuick,
         Shortcut::PokedaisyHud,
+        Shortcut::Menu,
     ];
 
     pub const POKEDAISY: [Shortcut; 3] = [
@@ -420,6 +422,7 @@ impl Shortcut {
             Shortcut::PokedaisyMenu => "PD Menu",
             Shortcut::PokedaisyQuick => "PD Quick Menu",
             Shortcut::PokedaisyHud => "PD HUD Cursor",
+            Shortcut::Menu => "Menu",
         }
     }
 
@@ -445,6 +448,7 @@ impl Shortcut {
             Shortcut::PokedaisyMenu => "pokedaisy_menu",
             Shortcut::PokedaisyQuick => "pokedaisy_quick_menu",
             Shortcut::PokedaisyHud => "pokedaisy_hud_cursor",
+            Shortcut::Menu => "menu",
         }
     }
 
@@ -470,7 +474,8 @@ impl Shortcut {
             | Shortcut::SunlightDown
             | Shortcut::Reset
             | Shortcut::Guide
-            | Shortcut::PokedaisyHud => None,
+            | Shortcut::PokedaisyHud
+            | Shortcut::Menu => None,
         }
     }
 
@@ -504,7 +509,7 @@ impl Controls {
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct ShortcutKeys {
-    keys: [Option<Binding>; 20],
+    keys: [Option<Binding>; 21],
 }
 
 impl Default for ShortcutKeys {

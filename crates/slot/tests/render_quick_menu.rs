@@ -386,6 +386,18 @@ fn the_general_screen_page_renders() {
 
 #[test]
 fn the_shortcuts_page_renders() {
+    shortcuts_page("shortcuts", None);
+}
+
+#[test]
+fn the_shortcuts_page_renders_menu_on_a_chord() {
+    shortcuts_page(
+        "shortcuts-menu-chord",
+        slot_store::Binding::with(slot_store::Modifier::Select, slot_store::Device::Start),
+    );
+}
+
+fn shortcuts_page(name: &str, binding: Option<slot_store::Binding>) {
     let Ok(surface) = HeadlessSurface::new() else {
         return;
     };
@@ -394,6 +406,11 @@ fn the_shortcuts_page_renders() {
     };
     let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
     clocked(d.path());
+    if let Some(binding) = binding {
+        let mut keys = slot_store::ShortcutKeys::default();
+        keys.set(slot_store::Shortcut::Menu, Some(binding));
+        slot_store::write_shortcuts(d.path(), &keys).unwrap();
+    }
     let mut f = Frontend::boot(Box::new(SimPlatform::at(d.path().to_path_buf())));
     f.upload_faces(&mut c);
     let mut input = Script(VecDeque::new());
@@ -406,11 +423,11 @@ fn the_shortcuts_page_renders() {
         tap(&mut f, &mut input, Btn::Down);
     }
     tap(&mut f, &mut input, Btn::A);
-    assert_eq!(f.app().quick_menu(), Some(QuickRow::ScSave));
-    let px = composed(&mut f, &mut c, "shortcuts");
+    assert_eq!(f.app().quick_menu(), Some(QuickRow::ScMenu));
+    let px = composed(&mut f, &mut c, name);
     let bar = quick_scroll(
         slot_ui::Canvas::FRAMED,
-        QuickRow::ScSave,
+        QuickRow::ScMenu,
         &f.app().hidden_rows(),
     )
     .expect("the page scrolls");

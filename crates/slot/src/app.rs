@@ -2890,6 +2890,7 @@ impl App {
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
             | QuickRow::ScGuide
+            | QuickRow::ScMenu
             | QuickRow::ScPokedaisyMenu
             | QuickRow::ScPokedaisyQuick
             | QuickRow::ScPokedaisyHud
@@ -3819,6 +3820,9 @@ impl App {
         };
         let pairs = c.row.game_button().is_none();
         match ev {
+            RawEvent::Down(Btn::Menu) if c.row == QuickRow::ScMenu => {
+                return self.bind(c.row, None)
+            }
             RawEvent::Down(Btn::Menu) if c.first.is_none() => c.menu = true,
             RawEvent::Up(Btn::Menu) => c.menu = false,
             RawEvent::Down(b) => {
@@ -3860,6 +3864,10 @@ impl App {
 
     pub fn binding_table(&self) -> crate::input::Table {
         crate::input::Table::new(&self.controls, &self.shortcuts, &self.carousel)
+    }
+
+    pub fn wants_plain_buttons(&self) -> bool {
+        self.edit.is_some() || self.keyboard.is_some()
     }
 
     pub fn input_context(&self) -> slot_input::Context {
@@ -4032,8 +4040,11 @@ impl App {
             .collect()
     }
 
-    fn bound_text(&self, row: QuickRow) -> String {
-        let text = Binding::text(self.binding_of(row));
+    pub fn bound_text(&self, row: QuickRow) -> String {
+        let text = match (row, self.binding_of(row)) {
+            (QuickRow::ScMenu, None) => "MENU".to_string(),
+            (_, binding) => Binding::text(binding),
+        };
         match self.clash(row) {
             Some(_) => format!("{CLASH_MARK}{text}"),
             None => text,
@@ -5221,6 +5232,7 @@ impl App {
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
             | QuickRow::ScGuide
+            | QuickRow::ScMenu
             | QuickRow::ScPokedaisyMenu
             | QuickRow::ScPokedaisyQuick
             | QuickRow::ScPokedaisyHud => {}
@@ -5384,6 +5396,7 @@ impl App {
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
             | QuickRow::ScGuide
+            | QuickRow::ScMenu
             | QuickRow::ScPokedaisyMenu
             | QuickRow::ScPokedaisyQuick
             | QuickRow::ScPokedaisyHud

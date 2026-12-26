@@ -1,4 +1,4 @@
-use slot_input::{Action, Contexts, Entry};
+use slot_input::{Action, Context, Contexts, Entry};
 use slot_store::{Binding, CarouselAction, CarouselKeys, Controls, Modifier, ShortcutKeys};
 use slot_ui::QuickRow;
 
@@ -69,6 +69,7 @@ impl Table {
     pub fn clash(&self, row: QuickRow) -> Option<QuickRow> {
         let mine = self.rows.iter().find(|r| r.row == row)?;
         let console = |r: &Row| r.action.is_none();
+        let in_game = |r: &Row| r.contexts.has(Context::Game);
         self.rows
             .iter()
             .filter(|r| r.row != row && r.contexts.meets(mine.contexts))
@@ -77,6 +78,8 @@ impl Table {
                 r.binding == mine.binding
                     || (!console(mine)
                         && !console(r)
+                        && in_game(mine)
+                        && in_game(r)
                         && (overlaps(mine.binding, r.binding) || overlaps(r.binding, mine.binding)))
             })
             .map(|r| r.row)

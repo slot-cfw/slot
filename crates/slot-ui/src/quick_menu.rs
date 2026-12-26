@@ -86,6 +86,7 @@ pub enum QuickRow {
     UndoLoad,
     Guide,
     ScGuide,
+    ScMenu,
     Network,
     Wifi,
     WifiPower,
@@ -110,7 +111,7 @@ pub enum QuickRow {
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 96 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 97 + cfg!(feature = "nds") as usize] = [
         QuickRow::Screen,
         QuickRow::DateTime,
         QuickRow::About,
@@ -188,6 +189,7 @@ impl QuickRow {
         QuickRow::UndoLoad,
         QuickRow::Guide,
         QuickRow::ScGuide,
+        QuickRow::ScMenu,
         QuickRow::Network,
         QuickRow::Wifi,
         QuickRow::WifiPower,
@@ -299,7 +301,8 @@ impl QuickRow {
         QuickRow::GameTurboB,
     ];
 
-    pub const SHORTCUTS: [QuickRow; 20] = [
+    pub const SHORTCUTS: [QuickRow; 21] = [
+        QuickRow::ScMenu,
         QuickRow::ScSave,
         QuickRow::ScLoad,
         QuickRow::ScReset,
@@ -435,7 +438,7 @@ impl QuickRow {
             QuickRow::GbShader => Some(QuickRow::ScreenGb),
             QuickRow::Shader => Some(QuickRow::Settings),
             QuickRow::GameUp => Some(QuickRow::ControlsInGame),
-            QuickRow::ScSave => Some(QuickRow::Shortcuts),
+            QuickRow::ScMenu => Some(QuickRow::Shortcuts),
             QuickRow::Theme => Some(QuickRow::General),
             QuickRow::Server => Some(QuickRow::Network),
             QuickRow::RommProtocol => Some(QuickRow::Romm),
@@ -575,6 +578,7 @@ impl QuickRow {
             | QuickRow::ScSunlightDown
             | QuickRow::ScReset
             | QuickRow::ScGuide
+            | QuickRow::ScMenu
             | QuickRow::ScPokedaisyMenu
             | QuickRow::ScPokedaisyQuick
             | QuickRow::ScPokedaisyHud => self.shortcut().map_or("", Shortcut::label),
@@ -677,6 +681,7 @@ impl QuickRow {
             QuickRow::ScSunlightDown => Shortcut::SunlightDown,
             QuickRow::ScReset => Shortcut::Reset,
             QuickRow::ScGuide => Shortcut::Guide,
+            QuickRow::ScMenu => Shortcut::Menu,
             QuickRow::ScPokedaisyMenu => Shortcut::PokedaisyMenu,
             QuickRow::ScPokedaisyQuick => Shortcut::PokedaisyQuick,
             QuickRow::ScPokedaisyHud => Shortcut::PokedaisyHud,

@@ -237,6 +237,9 @@ impl Session {
         if !self.app.pokedaisy_seated() {
             entries.retain(|e| !e.action.drives_core_menu());
         }
+        if self.app.wants_plain_buttons() {
+            entries.retain(|e| e.action != Action::MenuButton || e.chord.modifier.is_some());
+        }
         if self.app.restart_chord() {
             entries.insert(
                 0,
