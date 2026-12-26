@@ -161,6 +161,52 @@ fn only_the_supported_pokemon_games_offer_pokedaisy() {
 }
 
 #[test]
+fn only_the_game_boy_pokemon_games_offer_pokedaisy() {
+    for (platform, title) in [
+        (Platform::Gb, "POKEMON RED"),
+        (Platform::Gb, "POKEMON BLU"),
+        (Platform::Gb, "POKEMON YEL"),
+        (Platform::Gbc, "POKEMON YEL"),
+        (Platform::Gbc, "POKEMON_GLD"),
+        (Platform::Gbc, "POKEMON_SLV"),
+        (Platform::Gbc, "PM_CRYSTAL"),
+    ] {
+        for seat in [Core::Gambatte, Core::Mgba] {
+            assert_eq!(
+                Core::pair_for(platform, title, seat),
+                [seat, Core::Pokedaisy],
+                "{title}"
+            );
+        }
+    }
+    for title in ["TETRIS", "", "POKEMON TRA", "BPEE"] {
+        assert_eq!(
+            Core::pair_for(Platform::Gb, title, Core::Gambatte),
+            [Core::Mgba, Core::Gambatte],
+            "{title:?}"
+        );
+    }
+    assert_eq!(
+        Core::pair_for(Platform::Gbav, "BPEE", Core::Mgba),
+        [Core::Mgba, Core::Gpsp]
+    );
+}
+
+#[test]
+fn pokedaisy_takes_the_mgba_options_on_game_boy() {
+    for platform in [Platform::Gb, Platform::Gbc] {
+        assert_eq!(
+            slot::core::colour_option(Core::Pokedaisy, platform, true),
+            slot::core::colour_option(Core::Mgba, platform, true)
+        );
+    }
+    assert_eq!(
+        slot::core::colour_option(Core::Pokedaisy, Platform::Gba, true),
+        Some(("armgba_color_correction", "enabled"))
+    );
+}
+
+#[test]
 fn a_game_already_on_gpsp_keeps_it_beside_pokedaisy() {
     assert_eq!(
         Core::pair_for(Platform::Gba, "BPEE", Core::Gpsp),

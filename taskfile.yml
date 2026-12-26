@@ -15,7 +15,7 @@ vars:
     sh: echo "${ANDROID_HOME:-$HOME/Library/Android/sdk}"
   ANDROID_BUILD_TOOLS: '{{.ANDROID_SDK}}/build-tools/36.1.0'
   DSPERATE_COMMIT: 6e87946d10732cd6d56b6399bdf4d53029086b42
-  POKEDAISY_COMMIT: ae123b6ee1f980cfcf361291df76bd85a9238f42
+  POKEDAISY_COMMIT: 79357dd43ca00da8810b89884e60cea6b9ae154f
   EXFATPROGS_VERSION: 1.4.3
   EXFATPROGS_SHA256: 4b5052cba6ff9f6dcb1c63eeeac328620472c5b0b3caf3d38e4ada50e75469d3
   SLOT_IN_PROCESS: >-
@@ -511,20 +511,24 @@ tasks:
       - 'echo "built vendor/gambatte_libretro.so from vendor/gambatte-src.tar.gz @ {{.GAMBATTE_COMMIT}}"'
 
   core:pokedaisy:
-    desc: Build the aarch64 linux PokeDaisy GBA core for the RG DS+ from its pinned sources. It never ships
+    desc: Build the aarch64 linux PokeDaisy GBA and Game Boy cores for the RG DS+ from its pinned sources. It never ships
     status:
       - test -f vendor/pokedaisy_gba_libretro.so
+      - test -f vendor/pokedaisy_gbc_libretro.so
       - test "$(cat vendor/pokedaisy_gba_libretro.so.meta 2>/dev/null)" = "$(sh cores/pokedaisy/build.sh stamp {{.POKEDAISY_COMMIT}})"
+      - test "$(cat vendor/pokedaisy_gbc_libretro.so.meta 2>/dev/null)" = "$(sh cores/pokedaisy/build.sh stamp {{.POKEDAISY_COMMIT}})"
     cmds:
-      - rm -f vendor/pokedaisy_gba_libretro.so vendor/pokedaisy_gba_libretro.so.meta
+      - rm -f vendor/pokedaisy_gba_libretro.so vendor/pokedaisy_gba_libretro.so.meta vendor/pokedaisy_gbc_libretro.so vendor/pokedaisy_gbc_libretro.so.meta
       - sh cores/pokedaisy/build.sh fetch {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src
       - task: device:sh
         vars:
           CMD: >-
             sh cores/pokedaisy/build.sh build {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src
-            target-device/pokedaisy vendor/pokedaisy_gba_libretro.so
+            target-device/pokedaisy vendor/pokedaisy_gba_libretro.so vendor/pokedaisy_gbc_libretro.so
       - file vendor/pokedaisy_gba_libretro.so | grep -q aarch64
+      - file vendor/pokedaisy_gbc_libretro.so | grep -q aarch64
       - 'echo "built vendor/pokedaisy_gba_libretro.so"'
+      - 'echo "built vendor/pokedaisy_gbc_libretro.so"'
 
   core:gambatte:update:
     desc: Refetch Gambatte's source archive and rebuild the core from it, even if the set is current
@@ -559,18 +563,22 @@ tasks:
       - 'echo "built the Android cores in {{.ANDROID_LIBS}}"'
 
   core:android:pokedaisy:
-    desc: Build the PokeDaisy GBA core for arm64 Android from its pinned sources. It never ships
+    desc: Build the PokeDaisy GBA and Game Boy cores for arm64 Android from its pinned sources. It never ships
     env:
       ANDROID_NDK: '{{.ANDROID_NDK}}'
     status:
       - test -f {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so
+      - test -f {{.ANDROID_POKEDAISY}}/pokedaisy_gbc_libretro.so
       - test "$(cat {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so.meta 2>/dev/null)" = "$(sh cores/pokedaisy/build.sh android-stamp {{.POKEDAISY_COMMIT}})"
+      - test "$(cat {{.ANDROID_POKEDAISY}}/pokedaisy_gbc_libretro.so.meta 2>/dev/null)" = "$(sh cores/pokedaisy/build.sh android-stamp {{.POKEDAISY_COMMIT}})"
     cmds:
-      - rm -f {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so.meta
+      - rm -f {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so.meta {{.ANDROID_POKEDAISY}}/pokedaisy_gbc_libretro.so {{.ANDROID_POKEDAISY}}/pokedaisy_gbc_libretro.so.meta
       - sh cores/pokedaisy/build.sh fetch {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src
-      - sh cores/pokedaisy/build.sh build-android {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src target-android/pokedaisy {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so
+      - sh cores/pokedaisy/build.sh build-android {{.POKEDAISY_COMMIT}} vendor/pokedaisy-src target-android/pokedaisy {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so {{.ANDROID_POKEDAISY}}/pokedaisy_gbc_libretro.so
       - file {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so | grep -q 'ARM aarch64'
+      - file {{.ANDROID_POKEDAISY}}/pokedaisy_gbc_libretro.so | grep -q 'ARM aarch64'
       - 'echo "built {{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so"'
+      - 'echo "built {{.ANDROID_POKEDAISY}}/pokedaisy_gbc_libretro.so"'
 
   build:android:
     desc: Build libslot_android.so for arm64 Android into target-android
@@ -629,7 +637,7 @@ tasks:
       - task: apk:package
         vars:
           FEATURES: pokedaisy
-          EXTRA_CORE: '{{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so'
+          EXTRA_CORE: '{{.ANDROID_POKEDAISY}}/pokedaisy_libretro.so {{.ANDROID_POKEDAISY}}/pokedaisy_gbc_libretro.so'
       - |
         set -euo pipefail
         "{{.ANDROID_BUILD_TOOLS}}/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \

@@ -45,15 +45,41 @@ pub fn dylib_name(core: Core) -> String {
     )
 }
 
-fn candidates(root: &Path, core: Core, core_dir: Option<&Path>) -> Vec<PathBuf> {
+fn library(core: Core, platform: Platform) -> (String, String) {
+    #[cfg(feature = "pokedaisy")]
+    if core == Core::Pokedaisy && platform.hardware() != Platform::Gba {
+        return (
+            format!("pokedaisy_gbc_libretro.{}", std::env::consts::DLL_EXTENSION),
+            "libpokedaisy_gbc_libretro.so".into(),
+        );
+    }
+    let _ = platform;
+    (
+        dylib_name(core),
+        format!("lib{}_libretro.so", core.as_str()),
+    )
+}
+
+fn spelling(core: Core, platform: Platform) -> Core {
+    #[cfg(feature = "pokedaisy")]
+    if core == Core::Pokedaisy && platform.hardware() != Platform::Gba {
+        return Core::Mgba;
+    }
+    let _ = platform;
+    core
+}
+
+fn candidates(
+    root: &Path,
+    core: Core,
+    platform: Platform,
+    core_dir: Option<&Path>,
+) -> Vec<PathBuf> {
     if let Some(named) = std::env::var_os(CORE_ENV) {
         return vec![PathBuf::from(named)];
     }
-    let name = dylib_name(core);
-    let mut paths: Vec<PathBuf> = core_dir
-        .map(|dir| dir.join(format!("lib{}_libretro.so", core.as_str())))
-        .into_iter()
-        .collect();
+    let (name, packaged) = library(core, platform);
+    let mut paths: Vec<PathBuf> = core_dir.map(|dir| dir.join(packaged)).into_iter().collect();
     paths.push(root.join("System").join(&name));
     if let Some(dir) = std::env::current_exe()
         .ok()
@@ -81,7 +107,7 @@ pub fn open_core(
     palette: Option<GbColors>,
     link: Option<u8>,
 ) -> Opened {
-    let paths = candidates(root, core, CORE_DIR.get().map(PathBuf::as_path));
+    let paths = candidates(root, core, platform, CORE_DIR.get().map(PathBuf::as_path));
     #[cfg(feature = "nds")]
     if core == Core::Dsperate {
         return open_ds(root, &paths);
@@ -181,7 +207,7 @@ fn open_named(
                     colour,
                     palette,
                 );
-                apply_blending_off(&mut opened, core);
+                apply_blending_off(&mut opened, spelling(core, platform));
                 if let Some(player) = link {
                     apply_link_options(&mut opened, core, player);
                 }
@@ -221,7 +247,7 @@ pub fn colour_option(
     platform: Platform,
     on: bool,
 ) -> Option<(&'static str, &'static str)> {
-    match which {
+    match spelling(which, platform) {
         #[cfg(feature = "nds")]
         Core::Dsperate => None,
         #[cfg(feature = "pokedaisy")]
@@ -341,6 +367,7 @@ pub fn apply_core_options(
     colour: bool,
     palette: Option<GbColors>,
 ) {
+    let which = spelling(which, platform);
     #[cfg(feature = "pokedaisy")]
     if which == Core::Pokedaisy {
         if let Some((key, value)) = colour_option(which, platform, colour) {
@@ -487,8 +514,38 @@ mod tests {
         let _g = lock();
         std::env::remove_var(CORE_ENV);
         let dir = PathBuf::from("/data/app/cfw.slot/lib/arm64");
-        let found = candidates(Path::new("/root"), Core::Gpsp, Some(&dir));
+        let found = candidates(Path::new("/root"), Core::Gpsp, Platform::Gba, Some(&dir));
         assert_eq!(found[0], dir.join("libgpsp_libretro.so"));
+    }
+
+    #[cfg(feature = "pokedaisy")]
+    #[test]
+    fn pokedaisy_opens_its_own_library_for_each_machine() {
+        let _g = lock();
+        std::env::remove_var(CORE_ENV);
+        let dir = PathBuf::from("/lib/arm64");
+        for (platform, packaged, named) in [
+            (
+                Platform::Gba,
+                "libpokedaisy_libretro.so",
+                "pokedaisy_gba_libretro",
+            ),
+            (
+                Platform::Gb,
+                "libpokedaisy_gbc_libretro.so",
+                "pokedaisy_gbc_libretro",
+            ),
+            (
+                Platform::Gbc,
+                "libpokedaisy_gbc_libretro.so",
+                "pokedaisy_gbc_libretro",
+            ),
+        ] {
+            let found = candidates(Path::new("/root"), Core::Pokedaisy, platform, Some(&dir));
+            assert_eq!(found[0], dir.join(packaged));
+            let system = found[1].file_name().unwrap().to_str().unwrap();
+            assert!(system.starts_with(named), "{system}");
+        }
     }
 
     #[test]
@@ -497,8 +554,8 @@ mod tests {
         std::env::remove_var(CORE_ENV);
 
         let root = Path::new("/root");
-        let mgba = candidates(root, Core::Mgba, None);
-        let gpsp = candidates(root, Core::Gpsp, None);
+        let mgba = candidates(root, Core::Mgba, Platform::Gba, None);
+        let gpsp = candidates(root, Core::Gpsp, Platform::Gba, None);
         assert_ne!(mgba, gpsp, "the two cores searched the same paths");
         assert!(!mgba.is_empty());
         assert!(!gpsp.is_empty());
@@ -518,7 +575,7 @@ mod tests {
         std::env::remove_var(CORE_ENV);
         let root = Path::new("/some/content/root");
         assert_eq!(
-            candidates(root, Core::Gpsp, None)[0],
+            candidates(root, Core::Gpsp, Platform::Gba, None)[0],
             root.join("System").join(dylib_name(Core::Gpsp)),
         );
     }
@@ -528,8 +585,8 @@ mod tests {
         let _g = lock();
         std::env::set_var(CORE_ENV, "/dev/null/named-core");
         let root = Path::new("/root");
-        let mgba = candidates(root, Core::Mgba, None);
-        let gpsp = candidates(root, Core::Gpsp, None);
+        let mgba = candidates(root, Core::Mgba, Platform::Gba, None);
+        let gpsp = candidates(root, Core::Gpsp, Platform::Gba, None);
         std::env::remove_var(CORE_ENV);
         assert_eq!(mgba, vec![PathBuf::from("/dev/null/named-core")]);
         assert_eq!(

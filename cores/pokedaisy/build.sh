@@ -2,34 +2,37 @@
 set -eu
 
 armgba="385879ae336c489e75d1102292a0dd2324407d1f"
+mgba="26b7884bc25a5933960f3cdcd98bac1ae14d42e2"
 zlib="51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf"
 device_cflags="-mcpu=cortex-a53"
 
 usage() {
-	echo "usage: $0 stamp COMMIT | fetch COMMIT SRCDIR | build COMMIT SRCDIR WORKDIR OUT | android-stamp COMMIT | build-android COMMIT SRCDIR WORKDIR OUT" >&2
+	echo "usage: $0 stamp COMMIT | fetch COMMIT SRCDIR | build COMMIT SRCDIR WORKDIR GBA_OUT GBC_OUT | android-stamp COMMIT | build-android COMMIT SRCDIR WORKDIR GBA_OUT GBC_OUT" >&2
 	exit 2
 }
 
 sakura_url() { echo "https://github.com/slot-cfw/sakura/archive/$1.tar.gz"; }
 armgba_url="https://github.com/ratherDashing/armGBA/archive/$armgba.tar.gz"
+mgba_url="https://github.com/mgba-emu/mgba/archive/$mgba.tar.gz"
 zlib_url="https://github.com/madler/zlib/archive/$zlib.tar.gz"
 
 sources() {
 	echo "commit=$1"
 	echo "source=$(sakura_url "$1")"
 	echo "source=$armgba_url"
+	echo "source=$mgba_url"
 	echo "source=$zlib_url"
 }
 
 stamp() {
 	sources "$1"
-	echo "recipe=cmake libretro/armgba Release"
+	echo "recipe=cmake libretro/armgba libretro Release"
 	echo "device_cflags=$device_cflags"
 }
 
 android_stamp() {
 	sources "$1"
-	echo "recipe=cmake libretro/armgba Release android.toolchain.cmake ANDROID_ABI=arm64-v8a ANDROID_PLATFORM=android-31 stripped"
+	echo "recipe=cmake libretro/armgba libretro Release android.toolchain.cmake ANDROID_ABI=arm64-v8a ANDROID_PLATFORM=android-31 stripped"
 }
 
 fetch() {
@@ -37,6 +40,7 @@ fetch() {
 	mkdir -p "$2"
 	curl -fsSL -o "$2/sakura.tar.gz" "$(sakura_url "$1")"
 	curl -fsSL -o "$2/armgba.tar.gz" "$armgba_url"
+	curl -fsSL -o "$2/mgba.tar.gz" "$mgba_url"
 	curl -fsSL -o "$2/zlib.tar.gz" "$zlib_url"
 }
 
@@ -52,27 +56,44 @@ prepare() {
 	rm -rf "$work"
 	unpack "$srcdir/sakura.tar.gz" "$src"
 	unpack "$srcdir/armgba.tar.gz" "$src/third_party/armgba"
+	unpack "$srcdir/mgba.tar.gz" "$src/third_party/mgba"
 	unpack "$srcdir/zlib.tar.gz" "$src/third_party/zlib"
 }
 
-build_android() {
-	commit="$1" srcdir="$2" work="$3" out="$4"
-	prepare "$srcdir" "$work"
-
-	cmake -S "$src/libretro/armgba" -B "$work/build" \
+android_core() {
+	cmake -S "$1" -B "$work/$2" \
 		-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
 		-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-31 \
 		-DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
-	cmake --build "$work/build" --target pokedaisy_gba_libretro -j"$(getconf _NPROCESSORS_ONLN)"
+	cmake --build "$work/$2" --target "$2" -j"$(getconf _NPROCESSORS_ONLN)"
 
-	mkdir -p "$(dirname "$out")"
-	"$ANDROID_NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-unneeded \
-		-o "$out" "$work/build/pokedaisy_gba_libretro.so"
-	android_stamp "$commit" >"$out.meta"
+	mkdir -p "$(dirname "$3")"
+	"$ANDROID_NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-unneeded -o "$3" "$work/$2/$2.so"
+	android_stamp "$commit" >"$3.meta"
+}
+
+device_core() {
+	cmake -S "$1" -B "$work/$2" \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON \
+		-DCMAKE_C_FLAGS="$device_cflags" -DCMAKE_CXX_FLAGS="$device_cflags"
+	cmake --build "$work/$2" --target "$2" -j"$(getconf _NPROCESSORS_ONLN)"
+
+	mkdir -p "$(dirname "$3")"
+	cp "$work/$2/$2.so" "$3"
+	stamp "$commit" >"$3.meta"
+}
+
+build_android() {
+	commit="$1" srcdir="$2" work="$3"
+	prepare "$srcdir" "$work"
+
+	android_core "$src/libretro/armgba" pokedaisy_gba_libretro "$4"
+	android_core "$src/libretro" pokedaisy_gbc_libretro "$5"
 }
 
 build() {
-	commit="$1" srcdir="$2" work="$3" out="$4"
+	commit="$1" srcdir="$2" work="$3"
 
 	if ! command -v cmake >/dev/null 2>&1; then
 		sed -i /bullseye-security/d /etc/apt/sources.list
@@ -82,22 +103,15 @@ build() {
 
 	prepare "$srcdir" "$work"
 
-	cmake -S "$src/libretro/armgba" -B "$work/build" \
-		-DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON \
-		-DCMAKE_C_FLAGS="$device_cflags" -DCMAKE_CXX_FLAGS="$device_cflags"
-	cmake --build "$work/build" --target pokedaisy_gba_libretro -j"$(getconf _NPROCESSORS_ONLN)"
-
-	mkdir -p "$(dirname "$out")"
-	cp "$work/build/pokedaisy_gba_libretro.so" "$out"
-	stamp "$commit" >"$out.meta"
+	device_core "$src/libretro/armgba" pokedaisy_gba_libretro "$4"
+	device_core "$src/libretro" pokedaisy_gbc_libretro "$5"
 }
 
 case "${1:-}" in
 stamp) [ $# -eq 2 ] || usage; stamp "$2" ;;
 fetch) [ $# -eq 3 ] || usage; fetch "$2" "$3" ;;
-build) [ $# -eq 5 ] || usage; build "$2" "$3" "$4" "$5" ;;
+build) [ $# -eq 6 ] || usage; build "$2" "$3" "$4" "$5" "$6" ;;
 android-stamp) [ $# -eq 2 ] || usage; android_stamp "$2" ;;
-build-android) [ $# -eq 5 ] || usage; build_android "$2" "$3" "$4" "$5" ;;
+build-android) [ $# -eq 6 ] || usage; build_android "$2" "$3" "$4" "$5" "$6" ;;
 *) usage ;;
 esac

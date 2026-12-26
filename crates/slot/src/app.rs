@@ -6652,7 +6652,7 @@ impl App {
             self.core == Core::Pokedaisy
                 && self
                     .seated_cart()
-                    .is_some_and(|c| c.platform == Platform::Gba)
+                    .is_some_and(|c| self.core.runs(c.platform))
         }
         #[cfg(not(feature = "pokedaisy"))]
         {
@@ -9406,9 +9406,16 @@ impl App {
         let now = self.now();
         let code = match cart.platform {
             Platform::Gba => slot_store::header_code(&cart.rom).unwrap_or_default(),
+            Platform::Gb | Platform::Gbc => slot_store::gb::cached_header(&cart.rom)
+                .filter(|h| !h.japan)
+                .map_or_else(String::new, |h| h.title),
             _ => String::new(),
         };
-        let pair = Core::pair_for(cart.platform, &code, seat);
+        let beside = match Core::pair(cart.platform).contains(&seat) {
+            true => seat,
+            false => self.state.gb_core,
+        };
+        let pair = Core::pair_for(cart.platform, &code, beside);
         let mut picker = CorePicker::open(pair, seat, now);
         if self.core_faces_ready() {
             picker.start(now);

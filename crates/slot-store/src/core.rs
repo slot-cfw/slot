@@ -84,17 +84,15 @@ impl Core {
             #[cfg(feature = "nds")]
             Core::Dsperate => false,
             #[cfg(feature = "pokedaisy")]
-            Core::Pokedaisy => platform == Platform::Gba,
+            Core::Pokedaisy => platform != Platform::Gbav,
         }
     }
 
     pub fn pair_for(platform: Platform, code: &str, seat: Core) -> [Core; 2] {
         #[cfg(feature = "pokedaisy")]
-        if platform == Platform::Gba && pokedaisy_plays(code) {
-            let other = match seat {
-                Core::Gpsp => Core::Gpsp,
-                _ => Core::Mgba,
-            };
+        if pokedaisy_plays(platform, code) {
+            let [first, second] = Core::pair(platform);
+            let other = if seat == second { second } else { first };
             return [other, Core::Pokedaisy];
         }
         let _ = (code, seat);
@@ -115,8 +113,22 @@ impl Core {
 const POKEDAISY_CODES: [&str; 5] = ["AXV", "AXP", "BPR", "BPG", "BPE"];
 
 #[cfg(feature = "pokedaisy")]
-pub fn pokedaisy_plays(code: &str) -> bool {
-    code.len() == 4 && POKEDAISY_CODES.iter().any(|c| code.starts_with(c))
+const POKEDAISY_TITLES: [&str; 6] = [
+    "POKEMON RED",
+    "POKEMON BLU",
+    "POKEMON YEL",
+    "POKEMON_GLD",
+    "POKEMON_SLV",
+    "PM_CRYSTAL",
+];
+
+#[cfg(feature = "pokedaisy")]
+pub fn pokedaisy_plays(platform: Platform, code: &str) -> bool {
+    match platform {
+        Platform::Gba => code.len() == 4 && POKEDAISY_CODES.iter().any(|c| code.starts_with(c)),
+        Platform::Gb | Platform::Gbc => POKEDAISY_TITLES.contains(&code),
+        _ => false,
+    }
 }
 
 pub fn read_selected_cores(root: &Path) -> HashMap<String, Core> {
