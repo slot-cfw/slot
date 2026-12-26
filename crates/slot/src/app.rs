@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use slot_gfx::{Canvas, GameLayout, Sizing, OUT_H, OUT_W, WHOLE_TEXTURE};
+use slot_gfx::{basic_panel, Canvas, GameLayout, Sizing, OUT_H, OUT_W, WHOLE_TEXTURE};
 use slot_input::{Action, Btn, RawEvent, MENU_DOUBLE_TAP_MS, MUTE_CHORD_MS};
 use slot_power::{Battery, Charge, LedState, LidPolicy, Power, RepairResult};
 use slot_retro::LinkChannel;
@@ -3032,6 +3032,9 @@ impl App {
     }
 
     pub fn resolved_overlay(&self, platform: Platform) -> Option<slot_store::OverlayEntry> {
+        if basic_panel(self.panel) {
+            return None;
+        }
         if !crate::overlay::two_screens(platform) {
             let file = self.overlay_file(platform)?;
             let name = file.file_name()?.to_str()?.to_owned();
@@ -3714,6 +3717,9 @@ impl App {
 
     fn picture(&self) -> (Sizing, [f32; 4]) {
         let platform = self.playing_platform();
+        if basic_panel(self.panel) {
+            return video_mode::basic_picture_for(platform, self.video_mode);
+        }
         video_mode::picture_for(
             platform,
             self.video_mode,
@@ -4345,6 +4351,9 @@ impl App {
 
     pub fn screen_effect(&self) -> slot_gfx::ScreenEffect {
         use slot_gfx::ScreenEffect;
+        if basic_panel(self.panel) && !self.own_picture() {
+            return ScreenEffect::Shimmerless;
+        }
         match self.screen_shader() {
             Shader::Off => ScreenEffect::None,
             Shader::Lcd3x => ScreenEffect::lcd_for(self.panel),
@@ -5922,7 +5931,10 @@ impl App {
     }
 
     pub fn screen_footer(&self) -> f32 {
-        if matches!(self.phase, Phase::Ejecting { .. }) && self.screen > 0.0 {
+        if matches!(self.phase, Phase::Ejecting { .. })
+            && self.screen > 0.0
+            && !basic_panel(self.panel)
+        {
             MOUTH_H * ease(self.footer)
         } else {
             0.0
@@ -7154,7 +7166,11 @@ impl App {
     }
 
     pub fn placeholder_bezel(&self) -> Option<[f32; 4]> {
-        (self.table_panel() && !self.own_picture()).then_some(PLACEHOLDER_BEZEL)
+        let colour = match basic_panel(self.panel) {
+            true => [0.0, 0.0, 0.0, 1.0],
+            false => PLACEHOLDER_BEZEL,
+        };
+        (self.table_panel() && !self.own_picture()).then_some(colour)
     }
 
     fn table_panel(&self) -> bool {

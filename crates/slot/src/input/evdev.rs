@@ -122,7 +122,14 @@ impl Keymap {
     }
 }
 
-const LEFT_STICK_TARGETS: [&str; 1] = ["rg34xxsp"];
+const LEFT_STICK_TARGETS: [&str; 6] = [
+    "rg34xxsp",
+    "rg35xxh",
+    "rg35xxpro",
+    "rg40xxh",
+    "rg40xxv",
+    "rgcubexx",
+];
 
 pub fn has_left_stick(target: &str) -> bool {
     LEFT_STICK_TARGETS.contains(&target)

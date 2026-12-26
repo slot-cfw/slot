@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use slot_gfx::{Canvas, Compositor, Draw, Surface, TexId};
+use slot_gfx::{Canvas, Compositor, Draw, Surface, TexId, BASIC_PANELS};
 use slot_ui::text::{draw_centred, fit, label_font, Layout};
 
 pub const MESSAGE: &str =
@@ -15,6 +15,7 @@ pub fn supported_panel(panel: (u32, u32)) -> bool {
     panel == (720, 480)
         || (cfg!(feature = "android") && panel == (960, 640))
         || (cfg!(feature = "nds") && panel == (1024, 768))
+        || BASIC_PANELS.contains(&panel)
 }
 
 pub fn text_face(text: &str) -> Vec<u8> {

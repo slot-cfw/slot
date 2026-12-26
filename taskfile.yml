@@ -274,7 +274,7 @@ tasks:
       - cargo run --release -p slot
 
   run:4x3:
-    desc: Run in a 4:3 window, as on the RG35XXSP, with the bezel around the screen
+    desc: Run in a 4:3 window, as on the RG35XXSP
     deps: [ core, web ]
     env:
       SLOT_ROOT: '{{.SLOT_ROOT | default "./sdcard"}}'

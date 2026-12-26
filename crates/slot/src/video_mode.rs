@@ -50,12 +50,8 @@ pub fn picture_for(
     if platform == Platform::Nds {
         return (Sizing::Fit, WHOLE_TEXTURE);
     }
-    let (w, h) = platform.picture();
-    let x = SRC_W.saturating_sub(w) as f32 / 2.0 / SRC_W as f32;
-    let y = SRC_H.saturating_sub(h) as f32 / 2.0 / SRC_H as f32;
-    let (fw, fh) = (w as f32 / SRC_W as f32, h as f32 / SRC_H as f32);
-    let crop = [x, y, fw, fh];
-    let window = [x, 0.0, fw, 1.0];
+    let crop = crop_of(platform);
+    let window = [crop[0], 0.0, crop[2], 1.0];
     if platform.hardware() == Platform::Gba {
         return (Sizing::Band, WHOLE_TEXTURE);
     }
@@ -65,4 +61,28 @@ pub fn picture_for(
         (VideoMode::Stretch, _, Stretch::Classic) => (Sizing::Band, window),
         (VideoMode::Stretch, _, Stretch::FullScreen) => (Sizing::Panel, crop),
     }
+}
+
+pub fn basic_picture_for(platform: Platform, mode: VideoMode) -> (Sizing, [f32; 4]) {
+    #[cfg(feature = "nds")]
+    if platform == Platform::Nds {
+        return (Sizing::Fit, WHOLE_TEXTURE);
+    }
+    if platform.hardware() == Platform::Gba {
+        return (Sizing::Fit, WHOLE_TEXTURE);
+    }
+    match mode {
+        VideoMode::Actual => (Sizing::Fit, crop_of(platform)),
+        VideoMode::Stretch => (Sizing::Panel, crop_of(platform)),
+    }
+}
+
+fn crop_of(platform: Platform) -> [f32; 4] {
+    let (w, h) = platform.picture();
+    [
+        SRC_W.saturating_sub(w) as f32 / 2.0 / SRC_W as f32,
+        SRC_H.saturating_sub(h) as f32 / 2.0 / SRC_H as f32,
+        w as f32 / SRC_W as f32,
+        h as f32 / SRC_H as f32,
+    ]
 }

@@ -23,6 +23,12 @@ pub fn panel_pixels(panel: (u32, u32)) -> (u32, u32) {
     (panel.0 / k, panel.1 / k)
 }
 
+pub const BASIC_PANELS: [(u32, u32); 2] = [(640, 480), (720, 720)];
+
+pub fn basic_panel(panel: (u32, u32)) -> bool {
+    BASIC_PANELS.contains(&panel_pixels(panel))
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Canvas {
     pub w: f32,
