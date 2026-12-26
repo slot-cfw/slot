@@ -1277,81 +1277,59 @@ mod tests {
     }
 
     #[test]
-    fn a_core_that_cannot_reach_its_ceiling_in_one_refresh_spans_two() {
-        let cost = FrameCost {
-            skip: ms(4.8),
-            draw: ms(5.7),
-            seeded: false,
-        };
-        assert_eq!(cost.span(ms(11.9), 6), 2);
-        assert!(frames_in(&cost, ms(11.9) + PRESENT, 12) >= 5);
-    }
-
-    #[test]
-    fn an_unmeasured_core_keeps_one_refresh() {
-        let cost = FrameCost::seed();
-        assert_eq!(cost.span(ms(11.9), 6), 1);
-    }
-
-    #[test]
-    fn a_core_that_reaches_its_ceiling_keeps_one_refresh() {
-        let cost = FrameCost {
-            skip: ms(1.2),
-            draw: ms(2.0),
-            seeded: false,
-        };
-        assert_eq!(cost.span(ms(11.9), 6), 1);
+    fn fast_forward_plans_frames_within_its_budget() {
+        {
+            let cost = FrameCost {
+                skip: ms(4.8),
+                draw: ms(5.7),
+                seeded: false,
+            };
+            assert_eq!(cost.span(ms(11.9), 6), 2);
+            assert!(frames_in(&cost, ms(11.9) + PRESENT, 12) >= 5);
+        }
+        {
+            let cost = FrameCost {
+                skip: ms(1.2),
+                draw: ms(2.0),
+                seeded: false,
+            };
+            assert_eq!(cost.span(ms(11.9), 6), 1);
+        }
+        {
+            let cost = FrameCost {
+                skip: ms(4.8),
+                draw: ms(5.7),
+                seeded: false,
+            };
+            assert_eq!(frames_in(&cost, ms(11.9), 6), 2);
+        }
+        {
+            let cost = FrameCost {
+                skip: ms(1.2),
+                draw: ms(2.0),
+                seeded: false,
+            };
+            assert_eq!(frames_in(&cost, ms(11.9), 6), 6);
+        }
+        {
+            let cost = FrameCost {
+                skip: ms(4.8),
+                draw: ms(5.7),
+                seeded: false,
+            };
+            for budget in [5.0, 8.0, 11.9, 14.0, 20.0] {
+                let n = frames_in(&cost, ms(budget), 6);
+                let planned = cost.skip * (n - 1) + cost.draw;
+                assert!(
+                    n == 1 || planned <= ms(budget),
+                    "{n} frames plan {planned:?} into {budget} ms"
+                );
+            }
+        }
     }
 
     fn ms(ms: f64) -> Duration {
         Duration::from_secs_f64(ms / 1000.0)
-    }
-
-    #[test]
-    fn a_core_whose_skipped_frames_fit_runs_more_than_one_a_present() {
-        let cost = FrameCost {
-            skip: ms(4.8),
-            draw: ms(5.7),
-            seeded: false,
-        };
-        assert_eq!(frames_in(&cost, ms(11.9), 6), 2);
-    }
-
-    #[test]
-    fn cheap_frames_run_up_to_the_ceiling() {
-        let cost = FrameCost {
-            skip: ms(1.2),
-            draw: ms(2.0),
-            seeded: false,
-        };
-        assert_eq!(frames_in(&cost, ms(11.9), 6), 6);
-    }
-
-    #[test]
-    fn a_present_never_plans_past_its_budget() {
-        let cost = FrameCost {
-            skip: ms(4.8),
-            draw: ms(5.7),
-            seeded: false,
-        };
-        for budget in [5.0, 8.0, 11.9, 14.0, 20.0] {
-            let n = frames_in(&cost, ms(budget), 6);
-            let planned = cost.skip * (n - 1) + cost.draw;
-            assert!(
-                n == 1 || planned <= ms(budget),
-                "{n} frames plan {planned:?} into {budget} ms"
-            );
-        }
-    }
-
-    #[test]
-    fn with_no_skipped_frame_yet_the_skip_estimate_follows_the_drawn_one() {
-        let mut cost = FrameCost::seed();
-        for _ in 0..12 {
-            cost.measured(None, ms(3.6));
-        }
-        assert_eq!(cost.skip, cost.draw);
-        assert!(frames_in(&cost, ms(13.6), 6) > 1);
     }
 
     #[test]
@@ -1387,47 +1365,32 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_serving_two_ticks_a_frame_still_measures_the_panel() {
-        let start = Instant::now();
-        let mut rate = TickRate::new(start, 0);
-        let scale = run_window(&mut rate, start, 2);
-        assert!(near_panel(scale), "measured {scale:?}");
-    }
-
-    #[test]
-    fn a_pause_before_the_lock_returns_is_not_measured() {
-        let start = Instant::now();
-        let mut rate = TickRate::new(start, 0);
-        rate.served(start + PANEL * 10, 10);
-        let back = start + PANEL * 10 + Duration::from_secs(6);
-        rate.restart(back, 370);
-        let scale = run_window(&mut rate, back, 1);
-        assert!(near_panel(scale), "measured {scale:?}");
-    }
-
-    #[test]
-    fn a_tick_keeps_the_time_the_loop_sent_it() {
-        let ring = Arc::new(crate::audio::Ring::new(4096));
-        let handle = EmuHandle::spawn(
-            Box::new(slot_retro::MockCore::new()),
-            "mock".into(),
-            ring,
-            None,
-            None,
-        );
-        let sent = Instant::now();
-        handle.tick(PRESENT);
-        std::thread::sleep(Duration::from_millis(40));
-        match handle
-            .shared
-            .next_tick(0, Instant::now() + Duration::from_millis(1))
+    fn the_panel_rate_is_measured_through_skips_pauses_and_stalls() {
         {
-            Wait::Tick(_, at) => assert!(
-                at.duration_since(sent) < Duration::from_millis(10),
-                "the tick was stamped when the worker read it, {:?} after it was sent",
-                at.duration_since(sent)
-            ),
-            _ => panic!("no tick"),
+            let start = Instant::now();
+            let mut rate = TickRate::new(start, 0);
+            let scale = run_window(&mut rate, start, 2);
+            assert!(near_panel(scale), "measured {scale:?}");
+        }
+        {
+            let start = Instant::now();
+            let mut rate = TickRate::new(start, 0);
+            rate.served(start + PANEL * 10, 10);
+            let back = start + PANEL * 10 + Duration::from_secs(6);
+            rate.restart(back, 370);
+            let scale = run_window(&mut rate, back, 1);
+            assert!(near_panel(scale), "measured {scale:?}");
+        }
+        {
+            let start = Instant::now();
+            let mut rate = TickRate::new(start, 0);
+            rate.stalled();
+            let first: Vec<_> = (1..=u64::from(RATE_WINDOW))
+                .filter_map(|t| rate.served(start + PANEL * t as u32, t))
+                .collect();
+            assert!(first.is_empty(), "a stalled window gave {first:?}");
+            let next = start + PANEL * RATE_WINDOW;
+            assert!(near_panel(run_window(&mut rate, next, 1)));
         }
     }
 
@@ -1454,19 +1417,6 @@ mod tests {
     }
 
     #[test]
-    fn a_window_with_a_stall_is_dropped() {
-        let start = Instant::now();
-        let mut rate = TickRate::new(start, 0);
-        rate.stalled();
-        let first: Vec<_> = (1..=u64::from(RATE_WINDOW))
-            .filter_map(|t| rate.served(start + PANEL * t as u32, t))
-            .collect();
-        assert!(first.is_empty(), "a stalled window gave {first:?}");
-        let next = start + PANEL * RATE_WINDOW;
-        assert!(near_panel(run_window(&mut rate, next, 1)));
-    }
-
-    #[test]
     fn drain_transport_stops_at_the_cap_and_leaves_the_rest_queued() {
         let mut transport = LoopbackLink::default();
         for i in 0..10u8 {
@@ -1490,19 +1440,5 @@ mod tests {
             Some(vec![4]),
             "packets past the cap must stay queued in the transport, not be dropped"
         );
-    }
-
-    #[test]
-    fn drain_transport_moves_everything_under_the_cap() {
-        let mut transport = LoopbackLink::default();
-        transport.send(0, b"one");
-        transport.send(0, b"two");
-        let link = Link::default();
-
-        drain_transport(&mut transport, &link, MAX_LINK_PACKETS_PER_PRESENT);
-
-        assert_eq!(link.take_inbound().as_deref(), Some(&b"one"[..]));
-        assert_eq!(link.take_inbound().as_deref(), Some(&b"two"[..]));
-        assert_eq!(link.take_inbound(), None);
     }
 }

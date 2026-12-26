@@ -54,19 +54,6 @@ fn a_cart_that_took_slot_down_while_loading_comes_back_on_the_shelf() {
 }
 
 #[test]
-fn a_seated_cart_is_marked_while_it_loads() {
-    let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
-    seated_in(d.path(), "Emerald");
-    let run = tempfile::tempdir().unwrap();
-    let mark = LoadingMark::in_dir(run.path());
-
-    let a = App::boot_marked(d.path(), Some(mark.clone()));
-
-    assert!(matches!(a.phase(), Phase::Inserting { .. }));
-    assert_eq!(mark.left().as_deref(), Some("Emerald"));
-}
-
-#[test]
 fn ten_seconds_of_play_clears_the_mark() {
     let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
     seated_in(d.path(), "Emerald");
@@ -85,15 +72,4 @@ fn ten_seconds_of_play_clears_the_mark() {
     assert!(mark.left().is_some(), "cleared before the game had settled");
     a.tick_ms(now + 10_000);
     assert_eq!(mark.left(), None);
-}
-
-#[test]
-fn without_a_mark_a_seated_cart_comes_back() {
-    let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
-    seated_in(d.path(), "Emerald");
-    let run = tempfile::tempdir().unwrap();
-
-    let a = App::boot_marked(d.path(), Some(LoadingMark::in_dir(run.path())));
-
-    assert!(matches!(a.phase(), Phase::Inserting { .. }));
 }

@@ -29,51 +29,40 @@ fn lit(px: &[u8]) -> usize {
 }
 
 #[test]
-fn link_mode_accepts_a_game_boy_cart() {
-    let _g = common::core_lock();
-    let (Some(dylib), Some(rom)) = (vendored(), card_cart()) else {
-        eprintln!("no vendored core or no Game Boy cart on this machine, skipping");
-        return;
-    };
-    let mut pair = link_core(&dylib, 0);
-    pair.load(&rom).expect("link mode refused a Game Boy rom");
-}
-
-#[test]
-fn a_linked_game_boy_pair_runs_and_paints() {
-    let _g = common::core_lock();
-    let (Some(dylib), Some(rom)) = (vendored(), card_cart()) else {
-        eprintln!("no vendored core or no Game Boy cart on this machine, skipping");
-        return;
-    };
-    let mut pair = link_core(&dylib, 0);
-    pair.load(&rom).expect("link mode refused a Game Boy rom");
-
-    let idle = ButtonMask::default();
-    for _ in 0..600 {
-        pair.run_frame_linked(idle, idle);
-    }
-    assert!(
-        lit(pair.video_xrgb8888()) > 1_000,
-        "the panel is dark after 600 linked frames: nothing was stepped"
-    );
-}
-
-#[test]
-fn a_linked_game_boy_pair_is_deterministic() {
-    let _g = common::core_lock();
-    let (Some(dylib), Some(rom)) = (vendored(), card_cart()) else {
-        eprintln!("no vendored core or no Game Boy cart on this machine, skipping");
-        return;
-    };
-    let run = || {
+fn a_linked_game_boy_pair_runs_paints_and_repeats() {
+    (|| {
+        let _g = common::core_lock();
+        let (Some(dylib), Some(rom)) = (vendored(), card_cart()) else {
+            eprintln!("no vendored core or no Game Boy cart on this machine, skipping");
+            return;
+        };
         let mut pair = link_core(&dylib, 0);
         pair.load(&rom).expect("link mode refused a Game Boy rom");
+
         let idle = ButtonMask::default();
-        for _ in 0..400 {
+        for _ in 0..600 {
             pair.run_frame_linked(idle, idle);
         }
-        pair.video_xrgb8888().to_vec()
-    };
-    assert_eq!(run(), run(), "two identical runs painted different frames");
+        assert!(
+            lit(pair.video_xrgb8888()) > 1_000,
+            "the panel is dark after 600 linked frames: nothing was stepped"
+        );
+    })();
+    (|| {
+        let _g = common::core_lock();
+        let (Some(dylib), Some(rom)) = (vendored(), card_cart()) else {
+            eprintln!("no vendored core or no Game Boy cart on this machine, skipping");
+            return;
+        };
+        let run = || {
+            let mut pair = link_core(&dylib, 0);
+            pair.load(&rom).expect("link mode refused a Game Boy rom");
+            let idle = ButtonMask::default();
+            for _ in 0..400 {
+                pair.run_frame_linked(idle, idle);
+            }
+            pair.video_xrgb8888().to_vec()
+        };
+        assert_eq!(run(), run(), "two identical runs painted different frames");
+    })();
 }

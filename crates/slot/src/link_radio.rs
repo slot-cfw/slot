@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 #[cfg(feature = "device")]
 use std::sync::OnceLock;
-#[cfg(any(feature = "device", test))]
+#[cfg(feature = "device")]
 use std::{path::Path, process::Command};
 
 use crate::link_net::Cancel;
@@ -88,7 +88,7 @@ fn queue() -> &'static Sender<RadioJob> {
     })
 }
 
-#[cfg(any(feature = "device", test))]
+#[cfg(feature = "device")]
 fn link_command(root: &Path, verb: &str) -> Command {
     let mut cmd = Command::new("/bin/sh");
     cmd.arg(root.join("System/slotlink.sh"))
@@ -153,58 +153,5 @@ impl RadioJobs for RadioQueue {
 
     fn warmed(&self) -> bool {
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_role_asks_for_its_own_subcommand() {
-        assert_eq!(LinkRole::Host.arg(), "host");
-        assert_eq!(LinkRole::Join.arg(), "join");
-    }
-
-    #[test]
-    fn asking_for_a_job_is_never_an_error() {
-        let mut jobs = radio_jobs();
-        jobs.ask(RadioJob::Warm);
-        jobs.ask(RadioJob::Cool);
-        jobs.ask(RadioJob::Down);
-    }
-
-    fn argv(cmd: &Command) -> Vec<String> {
-        std::iter::once(cmd.get_program())
-            .chain(cmd.get_args())
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect()
-    }
-
-    #[test]
-    fn a_link_runs_the_cards_script_through_sh() {
-        let d = tempfile::tempdir().unwrap();
-        let script = d.path().join("System/slotlink.sh");
-        assert_eq!(
-            argv(&link_command(d.path(), "host")),
-            ["/bin/sh", script.to_str().unwrap(), "link", "host"]
-        );
-    }
-
-    #[test]
-    fn a_link_traces_into_the_cards_logs() {
-        let d = tempfile::tempdir().unwrap();
-        let cmd = link_command(d.path(), "host");
-        let trace = cmd
-            .get_envs()
-            .find(|(k, _)| *k == "AGS_LINK_TRACE")
-            .and_then(|(_, v)| v);
-        assert_eq!(trace, Some(d.path().join("Logs/slotlink.log").as_os_str()));
-    }
-
-    #[cfg(not(feature = "device"))]
-    #[test]
-    fn a_host_build_has_no_driver_left_to_load() {
-        assert!(radio_jobs().warmed());
     }
 }

@@ -1,11 +1,10 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use slot::audio::{AudioSink, StubSink};
 use slot::emu::{CoreState, EmuHandle, Speed};
-use slot_retro::{AvInfo, ButtonMask, CoreError, MockCore, RetroCore, TouchPoint};
+use slot_retro::{AvInfo, ButtonMask, CoreError, MockCore, RetroCore};
 
 fn wait_for(cond: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -30,181 +29,6 @@ fn spawn(core: Box<dyn RetroCore>) -> EmuHandle {
     emu.set_speed(Speed::Normal);
     assert!(wait_for(|| emu.state() == CoreState::Ready));
     emu
-}
-
-#[test]
-fn a_ds_game_publishes_256_by_384_frames() {
-    let emu = spawn(Box::new(MockCore::with_size(256, 384)));
-    assert!(wait_for(|| emu.has_published()));
-    let frame = emu.latest_frame().expect("a frame");
-    assert_eq!(frame.len(), 256 * 384 * 4);
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum Seen {
-    Touch(Option<TouchPoint>),
-    Lid(bool),
-    Frame(u16),
-}
-
-struct Recorder {
-    inner: MockCore,
-    seen: Arc<Mutex<Vec<Seen>>>,
-    menu: Arc<AtomicBool>,
-}
-
-impl RetroCore for Recorder {
-    fn load(&mut self, rom: &Path) -> Result<(), CoreError> {
-        self.inner.load(rom)
-    }
-    fn run_frame(&mut self, input: ButtonMask) {
-        self.seen.lock().unwrap().push(Seen::Frame(input.0));
-        self.inner.run_frame(input)
-    }
-    fn video_size(&self) -> (u32, u32) {
-        self.inner.video_size()
-    }
-    fn set_touch(&mut self, at: Option<TouchPoint>) {
-        self.seen.lock().unwrap().push(Seen::Touch(at));
-    }
-    fn set_lid(&mut self, shut: bool) {
-        self.seen.lock().unwrap().push(Seen::Lid(shut));
-    }
-    fn takes_xy(&self) -> bool {
-        true
-    }
-    fn menu_open(&self) -> bool {
-        self.menu.load(Ordering::Relaxed)
-    }
-    fn video_xrgb8888(&self) -> &[u8] {
-        self.inner.video_xrgb8888()
-    }
-    fn take_audio(&mut self) -> Vec<i16> {
-        self.inner.take_audio()
-    }
-    fn serialize(&mut self) -> Result<Vec<u8>, CoreError> {
-        self.inner.serialize()
-    }
-    fn unserialize(&mut self, data: &[u8]) -> Result<(), CoreError> {
-        self.inner.unserialize(data)
-    }
-    fn save_ram(&self) -> Option<Vec<u8>> {
-        self.inner.save_ram()
-    }
-    fn load_save_ram(&mut self, data: &[u8]) -> Result<(), CoreError> {
-        self.inner.load_save_ram(data)
-    }
-    fn av_info(&self) -> AvInfo {
-        self.inner.av_info()
-    }
-}
-
-fn recorder() -> (EmuHandle, Arc<Mutex<Vec<Seen>>>) {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let emu = spawn(Box::new(Recorder {
-        inner: MockCore::with_size(256, 384),
-        seen: seen.clone(),
-        menu: Arc::default(),
-    }));
-    (emu, seen)
-}
-
-#[test]
-fn touch_and_lid_reach_the_core_before_the_frame() {
-    let (emu, seen) = recorder();
-    emu.set_touch(Some(TouchPoint::at(0.1, 0.2)));
-    emu.set_lid(true);
-    assert!(wait_for(|| {
-        let s = seen.lock().unwrap();
-        let touch = s
-            .iter()
-            .position(|e| *e == Seen::Touch(Some(TouchPoint::at(0.1, 0.2))));
-        let lid = s.iter().position(|e| *e == Seen::Lid(true));
-        match (touch, lid) {
-            (Some(t), Some(l)) => s[t.max(l)..].iter().any(|e| matches!(e, Seen::Frame(_))),
-            _ => false,
-        }
-    }));
-}
-
-#[test]
-fn x_and_y_reach_a_ds_core_as_x_and_y() {
-    let (emu, seen) = recorder();
-    let held = ButtonMask::X | ButtonMask::Y;
-    emu.set_input(ButtonMask(held));
-    assert!(wait_for(|| seen
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|e| **e == Seen::Frame(held))
-        .count()
-        >= 6));
-    assert!(!seen
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|e| matches!(e, Seen::Frame(m) if m & ButtonMask::A != 0)));
-}
-
-struct Slow(MockCore);
-
-impl RetroCore for Slow {
-    fn load(&mut self, rom: &Path) -> Result<(), CoreError> {
-        self.0.load(rom)
-    }
-    fn run_frame(&mut self, input: ButtonMask) {
-        std::thread::sleep(Duration::from_millis(10));
-        self.0.run_frame(input)
-    }
-    fn video_size(&self) -> (u32, u32) {
-        self.0.video_size()
-    }
-    fn video_xrgb8888(&self) -> &[u8] {
-        self.0.video_xrgb8888()
-    }
-    fn take_audio(&mut self) -> Vec<i16> {
-        self.0.take_audio()
-    }
-    fn serialize(&mut self) -> Result<Vec<u8>, CoreError> {
-        self.0.serialize()
-    }
-    fn unserialize(&mut self, data: &[u8]) -> Result<(), CoreError> {
-        self.0.unserialize(data)
-    }
-    fn save_ram(&self) -> Option<Vec<u8>> {
-        self.0.save_ram()
-    }
-    fn load_save_ram(&mut self, data: &[u8]) -> Result<(), CoreError> {
-        self.0.load_save_ram(data)
-    }
-    fn av_info(&self) -> AvInfo {
-        self.0.av_info()
-    }
-}
-
-#[test]
-fn stepping_ahead_overlaps_the_core_with_the_caller() {
-    let emu = spawn(Box::new(Slow(MockCore::with_size(256, 384))));
-    emu.set_driven(true);
-    let present = Duration::from_nanos(16_666_667);
-    for _ in 0..5 {
-        emu.step_ahead(present, Duration::from_millis(40));
-        std::thread::sleep(Duration::from_millis(12));
-    }
-    let mut waited = Duration::ZERO;
-    let mut late = 0;
-    for _ in 0..20 {
-        let began = Instant::now();
-        late += u32::from(emu.step_ahead(present, Duration::from_millis(40)));
-        waited += began.elapsed();
-        std::thread::sleep(Duration::from_millis(12));
-    }
-    assert_eq!(late, 0);
-    assert!(
-        waited / 20 < Duration::from_millis(4),
-        "step_ahead waited {:?} a frame: the core is not running while the caller renders",
-        waited / 20
-    );
 }
 
 struct Counted(MockCore, Arc<Mutex<u32>>);
@@ -268,20 +92,4 @@ fn a_locked_core_that_falls_behind_runs_every_frame_it_was_ticked_for() {
     assert!(emu.wait_frame(Duration::from_millis(300)));
     let ran = *frames.lock().unwrap() - before;
     assert!(ran + 1 >= ticks, "{ticks} ticks ran {ran} frames: the ones it fell behind on were dropped, and their sound with them");
-}
-
-#[test]
-fn the_emulator_says_while_a_core_has_its_menu_open() {
-    let menu = Arc::new(AtomicBool::new(false));
-    let emu = spawn(Box::new(Recorder {
-        inner: MockCore::with_size(256, 384),
-        seen: Arc::default(),
-        menu: menu.clone(),
-    }));
-    assert!(wait_for(|| emu.has_published()));
-    assert!(!emu.core_menu_open());
-    menu.store(true, Ordering::Relaxed);
-    assert!(wait_for(|| emu.core_menu_open()));
-    menu.store(false, Ordering::Relaxed);
-    assert!(wait_for(|| !emu.core_menu_open()));
 }

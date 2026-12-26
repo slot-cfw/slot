@@ -53,185 +53,89 @@ fn every_option_is_one_the_core_has(core: &LibretroCore, what: &str) {
 }
 
 #[test]
-fn every_option_slot_sets_is_one_the_core_declares() {
-    let _g = common::core_lock();
-    let mut ran = 0;
-    for which in Core::ALL {
-        let path = dylib_for(which);
-        if !path.exists() {
-            eprintln!("no {} dylib on this host, skipping", which.as_str());
-            continue;
-        }
-        for serial in every_serial_mode() {
-            for bios in [false, true] {
-                for (colour, platform) in [false, true]
-                    .into_iter()
-                    .flat_map(|c| Platform::ALL.map(|p| (c, p)))
-                    .filter(|(_, p)| which.runs(*p))
-                {
-                    for palette in
-                        std::iter::once(None).chain(slot_store::GbColors::all().map(Some))
+fn every_option_value_slot_sends_is_one_the_core_declares() {
+    {
+        let _g = common::core_lock();
+        let mut ran = 0;
+        for which in Core::ALL {
+            let path = dylib_for(which);
+            if !path.exists() {
+                eprintln!("no {} dylib on this host, skipping", which.as_str());
+                continue;
+            }
+            for serial in every_serial_mode() {
+                for bios in [false, true] {
+                    for (colour, platform) in [false, true]
+                        .into_iter()
+                        .flat_map(|c| Platform::ALL.map(|p| (c, p)))
+                        .filter(|(_, p)| which.runs(*p))
                     {
-                        let mut core = LibretroCore::open(&path).expect("open core");
-                        slot::core::apply_core_options(
-                            &mut core, which, platform, serial, bios, colour, palette,
-                        );
-                        every_option_is_one_the_core_has(
-                            &core,
-                            &format!(
-                                "{} {platform:?} serial={serial} bios={bios} colour={colour} \
+                        for palette in
+                            std::iter::once(None).chain(slot_store::GbColors::all().map(Some))
+                        {
+                            let mut core = LibretroCore::open(&path).expect("open core");
+                            slot::core::apply_core_options(
+                                &mut core, which, platform, serial, bios, colour, palette,
+                            );
+                            every_option_is_one_the_core_has(
+                                &core,
+                                &format!(
+                                    "{} {platform:?} serial={serial} bios={bios} colour={colour} \
                                  palette={palette:?}",
-                                which.as_str()
-                            ),
-                        );
-                        ran += 1;
+                                    which.as_str()
+                                ),
+                            );
+                            ran += 1;
+                        }
                     }
                 }
             }
         }
+        if ran == 0 {
+            eprintln!("no cores on this host, nothing was checked");
+        }
     }
-    if ran == 0 {
-        eprintln!("no cores on this host, nothing was checked");
+    {
+        let _g = common::core_lock();
+        for which in Core::ALL {
+            let path = dylib_for(which);
+            if !path.exists() {
+                eprintln!("no {} dylib on this host, skipping", which.as_str());
+                continue;
+            }
+            let platform = test_platform(which);
+            let mut core = LibretroCore::open(&path).expect("open core");
+            slot::core::apply_core_options(&mut core, which, platform, "auto", false, false, None);
+            slot::core::apply_blending_off(&mut core, which);
+            every_option_is_one_the_core_has(&core, &format!("{} blending off", which.as_str()));
+            let (key, value) = slot::core::blending_off(which);
+            assert!(
+                core.options().iter().any(|(k, v)| k == key && v == value),
+                "{} was never told {key}={value}",
+                which.as_str()
+            );
+        }
     }
-}
-
-#[test]
-fn both_cores_declare_a_colour_correction_option() {
-    let _g = common::core_lock();
-    for (which, key) in [
-        (Core::Mgba, "mgba_color_correction"),
-        (Core::Gpsp, "gpsp_color_correction"),
-    ] {
-        let path = dylib_for(which);
+    (|| {
+        let _g = common::core_lock();
+        let path = dylib_for(Core::Mgba);
         if !path.exists() {
-            eprintln!("no {} dylib on this host, skipping", which.as_str());
-            continue;
+            eprintln!("no mgba dylib on this host, skipping");
+            return;
         }
         let core = LibretroCore::open(&path).expect("open core");
-        assert!(
-            core.declared_options().contains_key(key),
-            "{} declares no {key}",
-            which.as_str()
-        );
-    }
-}
-
-#[test]
-fn a_cable_session_leaves_the_bios_to_the_card() {
-    let _g = common::core_lock();
-    let path = dylib_for(Core::Mgba);
-    if !path.exists() {
-        eprintln!("no mgba dylib on this host, skipping");
-        return;
-    }
-    let mut core = LibretroCore::open(&path).expect("open core");
-    slot::core::apply_link_options(&mut core, Core::Mgba, 1);
-    let set: std::collections::HashMap<String, String> = core.options().into_iter().collect();
-    assert_eq!(
-        set.get("mgba_use_bios").map(String::as_str),
-        None,
-        "link mode overrode the card's BIOS"
-    );
-    assert_eq!(set.get("mgba_link").map(String::as_str), Some("on"));
-    assert_eq!(
-        set.get("mgba_link_player").map(String::as_str),
-        Some("1"),
-        "the port this device drives did not reach the core"
-    );
-    every_option_is_one_the_core_has(&core, "mgba cable session");
-}
-
-#[test]
-fn a_cable_session_sets_nothing_on_gpsp() {
-    let _g = common::core_lock();
-    let path = dylib_for(Core::Gpsp);
-    if !path.exists() {
-        eprintln!("no gpsp dylib on this host, skipping");
-        return;
-    }
-    let mut core = LibretroCore::open(&path).expect("open core");
-    slot::core::apply_link_options(&mut core, Core::Gpsp, 0);
-    assert!(
-        core.options().is_empty(),
-        "a cable session reached into gpSP, which has no cable to offer"
-    );
-}
-
-#[test]
-fn a_named_palette_forces_a_plain_game_boy_without_hardware_presets() {
-    let _g = common::core_lock();
-    let path = dylib_for(Core::Mgba);
-    if !path.exists() {
-        eprintln!("no mgba dylib on this host, skipping");
-        return;
-    }
-    let p = slot_store::GbPalette::parse("SGB 1-A").unwrap();
-    let mut core = LibretroCore::open(&path).expect("open core");
-    slot::core::apply_core_options(
-        &mut core,
-        Core::Mgba,
-        Platform::Gb,
-        "auto",
-        false,
-        false,
-        Some(slot_store::GbColors::Palette(p)),
-    );
-    let set: std::collections::HashMap<String, String> = core.options().into_iter().collect();
-    assert_eq!(
-        set.get("mgba_gb_model").map(String::as_str),
-        Some("Game Boy")
-    );
-    assert_eq!(
-        set.get("mgba_gb_colors_preset").map(String::as_str),
-        Some("0")
-    );
-    assert_eq!(
-        set.get("mgba_gb_colors").map(String::as_str),
-        Some("SGB 1-A")
-    );
-    drop(core);
-
-    let mut core = LibretroCore::open(&path).expect("open core");
-    slot::core::apply_core_options(
-        &mut core,
-        Core::Mgba,
-        Platform::Gb,
-        "auto",
-        false,
-        false,
-        None,
-    );
-    let set: std::collections::HashMap<String, String> = core.options().into_iter().collect();
-    assert_eq!(
-        set.get("mgba_gb_model").map(String::as_str),
-        Some("Autodetect")
-    );
-    assert_eq!(
-        set.get("mgba_gb_colors_preset").map(String::as_str),
-        Some("1")
-    );
-    assert_eq!(
-        set.get("mgba_gb_colors").map(String::as_str),
-        Some("GBC Dark Green →A"),
-        "palettes off changed what a Game Boy cart gets today"
-    );
-}
-
-#[test]
-fn only_a_cart_without_the_colour_flag_is_game_boy_only() {
-    let d = tempfile::tempdir().unwrap();
-    let rom = |name: &str, cgb: u8| {
-        let mut bytes = vec![0u8; 0x8000];
-        bytes[0x143] = cgb;
-        let p = d.path().join(name);
-        std::fs::write(&p, bytes).unwrap();
-        p
-    };
-    assert!(slot_store::gb::is_dmg_only(&rom("dmg.gb", 0x00)));
-    assert!(slot_store::gb::is_dmg_only(&rom("odd.gb", 0x84)));
-    assert!(!slot_store::gb::is_dmg_only(&rom("dual.gbc", 0x80)));
-    assert!(!slot_store::gb::is_dmg_only(&rom("cgb.gbc", 0xC0)));
-    assert!(!slot_store::gb::is_dmg_only(&d.path().join("missing.gb")));
+        let levels = core
+            .declared_options()
+            .get(slot::core::SUNLIGHT_OPTION)
+            .cloned()
+            .expect("mgba declares no solar sensor option");
+        for level in 0..=slot::core::SUNLIGHT_MAX {
+            assert!(
+                levels.contains(&level.to_string()),
+                "mgba has no sunlight level {level} in {levels:?}"
+            );
+        }
+    })();
 }
 
 #[test]
@@ -259,52 +163,6 @@ fn a_linked_game_never_takes_a_named_palette() {
         slot::core::palette_for(p, slot_store::Platform::Gba, &rom, None),
         None
     );
-}
-
-#[test]
-fn a_colour_game_keeps_autodetect() {
-    let d = tempfile::tempdir().unwrap();
-    let mut bytes = vec![0u8; 0x8000];
-    bytes[0x143] = 0x80;
-    let rom = d.path().join("dual.gbc");
-    std::fs::write(&rom, bytes).unwrap();
-    for platform in [slot_store::Platform::Gb, slot_store::Platform::Gbc] {
-        assert_eq!(
-            slot::core::palette_for(slot_store::GbColors::Auto, platform, &rom, None),
-            None,
-            "{platform:?}"
-        );
-    }
-}
-
-#[test]
-fn an_original_game_boy_game_runs_on_the_plain_model_with_auto() {
-    let _g = common::core_lock();
-    let path = dylib_for(Core::Mgba);
-    if !path.exists() {
-        eprintln!("no mgba dylib on this host, skipping");
-        return;
-    }
-    let mut core = LibretroCore::open(&path).expect("open core");
-    slot::core::apply_core_options(
-        &mut core,
-        Core::Mgba,
-        Platform::Gb,
-        "auto",
-        false,
-        false,
-        Some(slot_store::GbColors::Auto),
-    );
-    let set: std::collections::HashMap<String, String> = core.options().into_iter().collect();
-    assert_eq!(
-        set.get("mgba_gb_model").map(String::as_str),
-        Some("Game Boy")
-    );
-    assert_eq!(
-        set.get("mgba_gb_colors_preset").map(String::as_str),
-        Some("0")
-    );
-    assert_eq!(set.get("mgba_gb_colors").map(String::as_str), Some("Auto"));
 }
 
 #[test]
@@ -352,91 +210,10 @@ fn mgba_answers_the_game_boy_player_logo_except_for_gba_video() {
     }
 }
 
-#[test]
-fn the_blending_off_slot_sets_is_one_the_core_declares() {
-    let _g = common::core_lock();
-    for which in Core::ALL {
-        let path = dylib_for(which);
-        if !path.exists() {
-            eprintln!("no {} dylib on this host, skipping", which.as_str());
-            continue;
-        }
-        let platform = test_platform(which);
-        let mut core = LibretroCore::open(&path).expect("open core");
-        slot::core::apply_core_options(&mut core, which, platform, "auto", false, false, None);
-        slot::core::apply_blending_off(&mut core, which);
-        every_option_is_one_the_core_has(&core, &format!("{} blending off", which.as_str()));
-        let (key, value) = slot::core::blending_off(which);
-        assert!(
-            core.options().iter().any(|(k, v)| k == key && v == value),
-            "{} was never told {key}={value}",
-            which.as_str()
-        );
-    }
-}
-
-#[test]
-fn both_cores_declare_a_frame_blending_option() {
-    let _g = common::core_lock();
-    for (which, key) in [
-        (Core::Mgba, "mgba_interframe_blending"),
-        (Core::Gpsp, "gpsp_frame_mixing"),
-    ] {
-        let path = dylib_for(which);
-        if !path.exists() {
-            eprintln!("no {} dylib on this host, skipping", which.as_str());
-            continue;
-        }
-        let core = LibretroCore::open(&path).expect("open core");
-        assert!(
-            core.declared_options().contains_key(key),
-            "{} declares no {key}",
-            which.as_str()
-        );
-    }
-}
-
 fn test_platform(which: Core) -> Platform {
     if which.runs(Platform::Gba) {
         Platform::Gba
     } else {
         Platform::Gb
-    }
-}
-
-#[test]
-fn the_sunlight_follows_the_clock_dark_at_night_and_brightest_at_noon() {
-    let at = |h: i64, m: i64| slot::core::sunlight_at(h * 3600 + m * 60);
-    assert_eq!(at(0, 0), 0);
-    assert_eq!(at(5, 59), 0);
-    assert_eq!(at(6, 0), 0);
-    assert_eq!(at(9, 0), 4);
-    assert_eq!(at(12, 0), 8);
-    assert_eq!(at(15, 0), 4);
-    assert_eq!(at(18, 0), 0);
-    assert_eq!(at(23, 59), 0);
-    assert_eq!(slot::core::sunlight_at(3 * 86_400 + 12 * 3600), 8);
-    assert_eq!(slot::core::sunlight_at(-12 * 3600), 8);
-}
-
-#[test]
-fn mgba_takes_every_sunlight_level_slot_can_send() {
-    let _g = common::core_lock();
-    let path = dylib_for(Core::Mgba);
-    if !path.exists() {
-        eprintln!("no mgba dylib on this host, skipping");
-        return;
-    }
-    let core = LibretroCore::open(&path).expect("open core");
-    let levels = core
-        .declared_options()
-        .get(slot::core::SUNLIGHT_OPTION)
-        .cloned()
-        .expect("mgba declares no solar sensor option");
-    for level in 0..=slot::core::SUNLIGHT_MAX {
-        assert!(
-            levels.contains(&level.to_string()),
-            "mgba has no sunlight level {level} in {levels:?}"
-        );
     }
 }

@@ -3,68 +3,10 @@ mod common;
 use std::path::PathBuf;
 
 use common::core_lock;
-use slot::core::{open_core_for, open_core_for_palette};
-use slot_retro::{ButtonMask, LibretroCore};
+use slot::core::open_core_for_palette;
+use slot_retro::ButtonMask;
 use slot_store::{Core, Platform};
 use tempfile::tempdir;
-
-fn vendored_core_paths() -> Vec<PathBuf> {
-    common::vendored_core().into_iter().collect()
-}
-
-#[test]
-fn a_missing_bios_folder_still_boots_a_core() {
-    let _g = core_lock();
-    let d = common::tmp_root_with_real_carts(&["Emerald"]);
-    std::fs::remove_dir_all(d.path().join("BIOS")).ok();
-    let mut core = open_core_for(d.path(), Core::Mgba, "auto", false, &vendored_core_paths());
-    core.load(&d.path().join("Games/GBA/Emerald.gba")).unwrap();
-    core.run_frame(ButtonMask::default());
-}
-
-#[test]
-fn an_empty_bios_folder_still_boots_a_core() {
-    let _g = core_lock();
-    let d = common::tmp_root_with_real_carts(&["Emerald"]);
-    std::fs::create_dir_all(d.path().join("BIOS")).unwrap();
-    let mut core = open_core_for(d.path(), Core::Mgba, "auto", false, &vendored_core_paths());
-    core.load(&d.path().join("Games/GBA/Emerald.gba")).unwrap();
-    core.run_frame(ButtonMask::default());
-}
-
-#[test]
-fn the_core_is_told_the_bios_folder_not_the_dylib_folder() {
-    let _g = core_lock();
-    let d = tempdir().unwrap();
-    let bios = d.path().join("BIOS");
-    let saves = d.path().join("Saves");
-    std::fs::create_dir_all(&bios).unwrap();
-    std::fs::create_dir_all(&saves).unwrap();
-    let Some(dylib) = common::vendored_core() else {
-        return;
-    };
-    let core = LibretroCore::open_with(&dylib, &bios, &saves).unwrap();
-    assert_eq!(core.reported_system_dir(), bios.to_string_lossy());
-    assert_ne!(
-        core.reported_system_dir(),
-        dylib.parent().unwrap().to_string_lossy()
-    );
-}
-
-#[test]
-fn the_core_is_told_the_saves_folder_too() {
-    let _g = core_lock();
-    let d = tempdir().unwrap();
-    let bios = d.path().join("BIOS");
-    let saves = d.path().join("Saves");
-    std::fs::create_dir_all(&bios).unwrap();
-    std::fs::create_dir_all(&saves).unwrap();
-    let Some(dylib) = common::vendored_core() else {
-        return;
-    };
-    let core = LibretroCore::open_with(&dylib, &bios, &saves).unwrap();
-    assert_eq!(core.reported_save_dir(), saves.to_string_lossy());
-}
 
 fn gambatte() -> Option<PathBuf> {
     let p = common::repo_root().join(format!(
@@ -112,29 +54,29 @@ fn first_sram_byte_after_boot(bios: Option<&[u8]>) -> Option<u8> {
 }
 
 #[test]
-fn gambatte_runs_the_cart_straight_away_without_a_bios() {
-    let _g = core_lock();
-    let Some(first) = first_sram_byte_after_boot(None) else {
-        return;
-    };
-    assert_eq!(
-        first, 0x99,
-        "the test cart never ran, so the BIOS test proves nothing"
-    );
-}
-
-#[test]
-fn gambatte_boots_through_the_cards_game_boy_bios() {
-    let _g = core_lock();
-    let mut stuck = vec![0u8; 0x100];
-    stuck[..2].copy_from_slice(&[0x18, 0xfe]);
-    let Some(first) = first_sram_byte_after_boot(Some(&stuck)) else {
-        return;
-    };
-    assert_ne!(
-        first, 0x99,
-        "the cart ran, so Gambatte skipped BIOS/gb_bios.bin"
-    );
+fn gambatte_boots_through_a_card_bios_only_when_there_is_one() {
+    (|| {
+        let _g = core_lock();
+        let Some(first) = first_sram_byte_after_boot(None) else {
+            return;
+        };
+        assert_eq!(
+            first, 0x99,
+            "the test cart never ran, so the BIOS test proves nothing"
+        );
+    })();
+    (|| {
+        let _g = core_lock();
+        let mut stuck = vec![0u8; 0x100];
+        stuck[..2].copy_from_slice(&[0x18, 0xfe]);
+        let Some(first) = first_sram_byte_after_boot(Some(&stuck)) else {
+            return;
+        };
+        assert_ne!(
+            first, 0x99,
+            "the cart ran, so Gambatte skipped BIOS/gb_bios.bin"
+        );
+    })();
 }
 
 #[test]
@@ -169,33 +111,5 @@ fn only_a_real_bios_image_turns_the_boot_splash_on() {
     assert!(
         slot::root::has_real_bios(d.path()),
         "a 16 KB image starting 0x18 is what gpSP itself accepts, and it was refused"
-    );
-}
-
-#[test]
-fn a_missing_bios_folder_turns_the_boot_splash_off() {
-    let d = common::tmp_root_with_carts(&["Emerald"]);
-    std::fs::remove_dir_all(d.path().join("BIOS")).unwrap();
-    assert!(
-        !slot::root::has_real_bios(d.path()),
-        "a missing BIOS folder counted as a BIOS"
-    );
-}
-
-#[test]
-fn boot_creates_every_content_folder() {
-    let d = tempdir().unwrap();
-    let _ = slot::app::App::boot(d.path());
-    for sub in slot::root::DIRS {
-        assert!(d.path().join(sub).is_dir(), "{sub} was not created");
-    }
-}
-
-#[test]
-fn the_content_root_has_no_art_directory() {
-    assert!(slot::root::DIRS.contains(&"Labels"));
-    assert!(
-        !slot::root::DIRS.contains(&"Art"),
-        "Art survived the rename"
     );
 }

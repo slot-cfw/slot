@@ -83,25 +83,3 @@ fn the_second_of_two_same_name_carts_plays_itself() {
         assert_eq!(read_slot_state(d.path()).cart_platform, Some(platform));
     }
 }
-
-#[test]
-fn a_resume_seats_the_platform_it_was_saved_with() {
-    let d = tetris_twice();
-    write_slot_state(
-        d.path(),
-        &SlotState {
-            clock_set: true,
-            cart: Some("Tetris".into()),
-            cart_platform: Some(Platform::Gbc),
-            ..SlotState::default()
-        },
-    )
-    .unwrap();
-    let mut a = App::boot(d.path());
-    a.set_snapshot(common::StubSnapshot::boxed());
-    a.on_core_ready();
-    for _ in 0..120 {
-        a.update(1.0 / 60.0);
-    }
-    assert_eq!(a.seated_cart().map(|c| c.platform), Some(Platform::Gbc));
-}

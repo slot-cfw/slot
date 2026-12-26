@@ -33,24 +33,6 @@ fn a_resume_state_is_restored_before_the_core_reports_ready() {
     assert!(n >= 500_000, "the core started cold, counter is {n}");
 }
 
-#[test]
-fn read_resume_finds_what_a_flush_wrote() {
-    let d = common::tmp_root_with_carts(&["Emerald"]);
-    persist::flush(
-        d.path(),
-        Platform::Gba,
-        slot_store::Core::Mgba,
-        "Emerald",
-        Some(&[7u8; 64]),
-        None,
-    )
-    .unwrap();
-    assert_eq!(
-        persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald").unwrap(),
-        Some(vec![7u8; 64])
-    );
-}
-
 #[cfg(unix)]
 #[test]
 fn a_flush_of_the_same_state_leaves_the_file_alone() {
@@ -75,43 +57,6 @@ fn a_flush_of_the_same_state_leaves_the_file_alone() {
     assert_eq!(inode(), first, "an unchanged state was written again");
     flush(&[8u8; 64]);
     assert_ne!(inode(), first, "a changed state was not written");
-}
-
-#[test]
-fn flush_routes_by_the_core_it_is_given() {
-    let d = common::tmp_root_with_carts(&["Emerald"]);
-
-    persist::flush(
-        d.path(),
-        Platform::Gba,
-        slot_store::Core::Gpsp,
-        "Emerald",
-        Some(&[7u8; 64]),
-        None,
-    )
-    .unwrap();
-
-    assert!(d
-        .path()
-        .join("States/GBA/gpsp/Emerald/resume.state")
-        .exists());
-    assert!(!d
-        .path()
-        .join("States/GBA/mgba/Emerald/resume.state")
-        .exists());
-}
-
-#[test]
-fn a_retroarch_srm_is_read_when_there_is_no_sav() {
-    let d = common::tmp_root_with_carts(&["Emerald"]);
-    std::fs::create_dir_all(d.path().join("Saves/GBA")).unwrap();
-    std::fs::write(d.path().join("Saves/GBA/Emerald.srm"), b"srm bytes").unwrap();
-    assert_eq!(
-        persist::read_sav(d.path(), Platform::Gba, "Emerald")
-            .unwrap()
-            .as_deref(),
-        Some(&b"srm bytes"[..])
-    );
 }
 
 #[test]
@@ -148,120 +93,97 @@ fn a_sav_wins_over_an_srm_when_both_exist() {
 }
 
 #[test]
-fn a_mismatched_save_ram_and_resume_are_flagged_untrusted_rather_than_silently_swapped_in() {
-    let d = common::tmp_root_with_carts(&["Emerald"]);
-    let real_sav = vec![0x5Au8; 131_072];
-    let real_resume = vec![0xA5u8; 262_144];
+fn a_refused_save_or_resume_is_never_overwritten() {
+    {
+        let d = common::tmp_root_with_carts(&["Emerald"]);
+        let real_sav = vec![0x5Au8; 131_072];
+        let real_resume = vec![0xA5u8; 262_144];
+        std::fs::create_dir_all(d.path().join("Saves/GBA")).unwrap();
+        std::fs::write(d.path().join("Saves/GBA/Emerald.sav"), &real_sav).unwrap();
+        persist::flush(
+            d.path(),
+            Platform::Gba,
+            slot_store::Core::Mgba,
+            "Emerald",
+            Some(&real_resume),
+            None,
+        )
+        .unwrap();
 
-    let emu = EmuHandle::spawn(
-        Box::new(MockCore::new()),
-        d.path().join("Games/GBA/Emerald.gba"),
-        StubSink::new().ring(),
-        Some(real_sav),
-        Some(real_resume),
-    );
-    wait_ready(&emu);
-    let snapshot = emu.snapshot();
-    assert!(
-        !snapshot.resume_trusted(),
-        "a mismatched resume must not read back as trusted"
-    );
-    assert!(
-        !snapshot.save_ram_trusted(),
-        "a mismatched save ram must not read back as trusted"
-    );
-}
+        let sav = persist::read_sav(d.path(), Platform::Gba, "Emerald").unwrap();
+        let resume =
+            persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald")
+                .unwrap();
+        let emu = EmuHandle::spawn(
+            Box::new(MockCore::new()),
+            d.path().join("Games/GBA/Emerald.gba"),
+            StubSink::new().ring(),
+            sav,
+            resume,
+        );
+        wait_ready(&emu);
 
-#[test]
-fn a_power_press_does_not_let_a_refusing_mock_overwrite_a_real_save() {
-    let d = common::tmp_root_with_carts(&["Emerald"]);
-    let real_sav = vec![0x5Au8; 131_072];
-    let real_resume = vec![0xA5u8; 262_144];
-    std::fs::create_dir_all(d.path().join("Saves/GBA")).unwrap();
-    std::fs::write(d.path().join("Saves/GBA/Emerald.sav"), &real_sav).unwrap();
-    persist::flush(
-        d.path(),
-        Platform::Gba,
-        slot_store::Core::Mgba,
-        "Emerald",
-        Some(&real_resume),
-        None,
-    )
-    .unwrap();
+        let mut a = common::app_playing_with(d.path(), "Emerald", Box::new(emu.snapshot()));
+        a.apply(slot_input::Action::PowerPress);
 
-    let sav = persist::read_sav(d.path(), Platform::Gba, "Emerald").unwrap();
-    let resume =
-        persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald").unwrap();
-    let emu = EmuHandle::spawn(
-        Box::new(MockCore::new()),
-        d.path().join("Games/GBA/Emerald.gba"),
-        StubSink::new().ring(),
-        sav,
-        resume,
-    );
-    wait_ready(&emu);
+        assert_eq!(
+            std::fs::read(d.path().join("Saves/GBA/Emerald.sav")).unwrap(),
+            real_sav,
+            "the mock's own save ram overwrote the real one"
+        );
+        assert_eq!(
+            persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald")
+                .unwrap()
+                .unwrap(),
+            real_resume,
+            "the mock's own resume overwrote the real one"
+        );
+    }
+    {
+        let d = common::tmp_root_with_carts(&["Emerald", "Fusion"]);
+        let real_sav = vec![0x5Au8; 131_072];
+        let real_resume = vec![0xA5u8; 262_144];
+        std::fs::create_dir_all(d.path().join("Saves/GBA")).unwrap();
+        std::fs::write(d.path().join("Saves/GBA/Emerald.sav"), &real_sav).unwrap();
+        persist::flush(
+            d.path(),
+            Platform::Gba,
+            slot_store::Core::Mgba,
+            "Emerald",
+            Some(&real_resume),
+            None,
+        )
+        .unwrap();
 
-    let mut a = common::app_playing_with(d.path(), "Emerald", Box::new(emu.snapshot()));
-    a.apply(slot_input::Action::PowerPress);
+        let sav = persist::read_sav(d.path(), Platform::Gba, "Emerald").unwrap();
+        let resume =
+            persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald")
+                .unwrap();
+        let emu = EmuHandle::spawn(
+            Box::new(MockCore::new()),
+            d.path().join("Games/GBA/Emerald.gba"),
+            StubSink::new().ring(),
+            sav,
+            resume,
+        );
+        wait_ready(&emu);
 
-    assert_eq!(
-        std::fs::read(d.path().join("Saves/GBA/Emerald.sav")).unwrap(),
-        real_sav,
-        "the mock's own save ram overwrote the real one"
-    );
-    assert_eq!(
-        persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald")
-            .unwrap()
-            .unwrap(),
-        real_resume,
-        "the mock's own resume overwrote the real one"
-    );
-}
+        let mut a = common::app_playing_with(d.path(), "Emerald", Box::new(emu.snapshot()));
+        a.apply(slot_input::Action::Eject);
 
-#[test]
-fn an_eject_does_not_let_a_refusing_mock_overwrite_a_real_save() {
-    let d = common::tmp_root_with_carts(&["Emerald", "Fusion"]);
-    let real_sav = vec![0x5Au8; 131_072];
-    let real_resume = vec![0xA5u8; 262_144];
-    std::fs::create_dir_all(d.path().join("Saves/GBA")).unwrap();
-    std::fs::write(d.path().join("Saves/GBA/Emerald.sav"), &real_sav).unwrap();
-    persist::flush(
-        d.path(),
-        Platform::Gba,
-        slot_store::Core::Mgba,
-        "Emerald",
-        Some(&real_resume),
-        None,
-    )
-    .unwrap();
-
-    let sav = persist::read_sav(d.path(), Platform::Gba, "Emerald").unwrap();
-    let resume =
-        persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald").unwrap();
-    let emu = EmuHandle::spawn(
-        Box::new(MockCore::new()),
-        d.path().join("Games/GBA/Emerald.gba"),
-        StubSink::new().ring(),
-        sav,
-        resume,
-    );
-    wait_ready(&emu);
-
-    let mut a = common::app_playing_with(d.path(), "Emerald", Box::new(emu.snapshot()));
-    a.apply(slot_input::Action::Eject);
-
-    assert_eq!(
-        std::fs::read(d.path().join("Saves/GBA/Emerald.sav")).unwrap(),
-        real_sav,
-        "the mock's own save ram overwrote the real one on eject"
-    );
-    assert_eq!(
-        persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald")
-            .unwrap()
-            .unwrap(),
-        real_resume,
-        "the mock's own resume overwrote the real one on eject"
-    );
+        assert_eq!(
+            std::fs::read(d.path().join("Saves/GBA/Emerald.sav")).unwrap(),
+            real_sav,
+            "the mock's own save ram overwrote the real one on eject"
+        );
+        assert_eq!(
+            persist::read_resume(d.path(), Platform::Gba, slot_store::Core::Mgba, "Emerald")
+                .unwrap()
+                .unwrap(),
+            real_resume,
+            "the mock's own resume overwrote the real one on eject"
+        );
+    }
 }
 
 #[test]

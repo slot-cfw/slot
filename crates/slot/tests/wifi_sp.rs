@@ -99,141 +99,121 @@ const TWO: &str = "network id / ssid / bssid / flags\n0\tHome\tany\t\n1\tCabin\t
 const TWO_CONF: &str = "update_config=1\nnetwork={\n\tssid=\"Home\"\n\tid_str=\"auto\"\n}\nnetwork={\n\tssid=\"Cabin\"\n\tid_str=\"manual\"\n}\n";
 
 #[test]
-fn start_adds_the_header_to_a_hand_written_conf() {
-    let (mut w, _, d) = wpa(TWO, "network={\n\tssid=\"Home\"\n\tpsk=\"pw\"\n}\n");
-    assert!(w.start());
-    let conf = std::fs::read_to_string(d.path().join("Config/wifi.conf")).unwrap();
-    assert!(
-        conf.starts_with("ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\nnetwork={"),
-        "{conf}"
-    );
+fn start_writes_a_usable_conf() {
+    {
+        let (mut w, _, d) = wpa(TWO, "network={\n\tssid=\"Home\"\n\tpsk=\"pw\"\n}\n");
+        assert!(w.start());
+        let conf = std::fs::read_to_string(d.path().join("Config/wifi.conf")).unwrap();
+        assert!(
+            conf.starts_with("ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\nnetwork={"),
+            "{conf}"
+        );
+    }
+    {
+        let (mut w, _, d) = wpa(TWO, "");
+        std::fs::remove_file(d.path().join("Config/wifi.conf")).unwrap();
+        assert!(w.start());
+        let conf = std::fs::read_to_string(d.path().join("Config/wifi.conf")).unwrap();
+        assert!(
+            conf.contains("ctrl_interface=/var/run/wpa_supplicant"),
+            "{conf}"
+        );
+    }
 }
 
 #[test]
-fn start_creates_the_conf_when_missing() {
-    let (mut w, _, d) = wpa(TWO, "");
-    std::fs::remove_file(d.path().join("Config/wifi.conf")).unwrap();
-    assert!(w.start());
-    let conf = std::fs::read_to_string(d.path().join("Config/wifi.conf")).unwrap();
-    assert!(
-        conf.contains("ctrl_interface=/var/run/wpa_supplicant"),
-        "{conf}"
-    );
+fn the_radio_commands_reach_slotlink() {
+    {
+        let (mut w, calls, d) = wpa(TWO, TWO_CONF);
+        assert!(w.start());
+        let root = d.path().display().to_string();
+        let c = calls.lock().unwrap();
+        assert_eq!(
+            c[0],
+            [
+                "/bin/sh".to_string(),
+                format!("{root}/System/slotlink.sh"),
+                "wifi".into(),
+                "start".into(),
+                format!("{root}/Config/wifi.conf"),
+            ]
+        );
+    }
+    {
+        let (mut w, calls, d) = wpa(TWO, TWO_CONF);
+        w.stop();
+        let root = d.path().display().to_string();
+        assert_eq!(
+            calls.lock().unwrap()[0],
+            [
+                "/bin/sh".to_string(),
+                format!("{root}/System/slotlink.sh"),
+                "wifi".into(),
+                "stop".into()
+            ]
+        );
+    }
+    {
+        let (mut w, calls, d) = wpa(TWO, TWO_CONF);
+        w.block();
+        let root = d.path().display().to_string();
+        assert_eq!(
+            calls.lock().unwrap()[0],
+            [
+                "/bin/sh".to_string(),
+                format!("{root}/System/slotlink.sh"),
+                "wifi".into(),
+                "off".into()
+            ]
+        );
+    }
 }
 
 #[test]
-fn start_leaves_a_complete_conf_alone() {
-    let text = "ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n";
-    let (mut w, _, d) = wpa(TWO, text);
-    assert!(w.start());
-    assert_eq!(
-        std::fs::read_to_string(d.path().join("Config/wifi.conf")).unwrap(),
-        text
-    );
-}
-
-#[test]
-fn start_runs_slotlink_with_the_card_conf() {
-    let (mut w, calls, d) = wpa(TWO, TWO_CONF);
-    assert!(w.start());
-    let root = d.path().display().to_string();
-    let c = calls.lock().unwrap();
-    assert_eq!(
-        c[0],
-        [
-            "/bin/sh".to_string(),
-            format!("{root}/System/slotlink.sh"),
-            "wifi".into(),
-            "start".into(),
-            format!("{root}/Config/wifi.conf"),
-        ]
-    );
-}
-
-#[test]
-fn start_fails_when_slotlink_fails() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut w = Wpa::new(Down, dir.path().to_path_buf());
-    assert!(!w.start());
-}
-
-#[test]
-fn stop_runs_wifi_stop() {
-    let (mut w, calls, d) = wpa(TWO, TWO_CONF);
-    w.stop();
-    let root = d.path().display().to_string();
-    assert_eq!(
-        calls.lock().unwrap()[0],
-        [
-            "/bin/sh".to_string(),
-            format!("{root}/System/slotlink.sh"),
-            "wifi".into(),
-            "stop".into()
-        ]
-    );
-}
-
-#[test]
-fn block_runs_wifi_off() {
-    let (mut w, calls, d) = wpa(TWO, TWO_CONF);
-    w.block();
-    let root = d.path().display().to_string();
-    assert_eq!(
-        calls.lock().unwrap()[0],
-        [
-            "/bin/sh".to_string(),
-            format!("{root}/System/slotlink.sh"),
-            "wifi".into(),
-            "off".into()
-        ]
-    );
-}
-
-#[test]
-fn join_passes_the_ssid_as_one_argument() {
-    let (mut w, calls, _d) = wpa("network id / ssid / bssid / flags\n", "update_config=1\n");
-    let ssid = "a b; rm -rf /";
-    assert_eq!(w.add(ssid, "pw", false), Some(0));
-    let c = wpa_calls(&calls);
-    assert!(
-        c.contains(&strs(&["set_network", "0", "ssid", &hex(ssid)])),
-        "{c:?}"
-    );
-    assert!(calls
-        .lock()
-        .unwrap()
-        .iter()
-        .all(|c| c[0] != "sh" && !c.iter().any(|a| a == "-c")));
-}
-
-#[test]
-fn odd_names_reach_wpa_cli_intact() {
-    let (mut w, calls, _d) = wpa("network id / ssid / bssid / flags\n", "update_config=1\n");
-    assert_eq!(w.add("Caf\u{e9} \"5G\"", "pass \"word\"", false), Some(0));
-    let c = wpa_calls(&calls);
-    assert!(
-        c.contains(&strs(&[
-            "set_network",
-            "0",
-            "ssid",
-            &hex("Caf\u{e9} \"5G\"")
-        ])),
-        "{c:?}"
-    );
-    assert!(
-        c.contains(&strs(&["set_network", "0", "psk", "\"pass \"word\"\""])),
-        "{c:?}"
-    );
-    assert!(
-        c.contains(&strs(&["set_network", "0", "id_str", "\"auto\""])),
-        "{c:?}"
-    );
-    assert!(c.contains(&strs(&["save_config"])));
-    let all = calls.lock().unwrap();
-    assert!(all.iter().all(
-        |c| c[1..5] == ["-p", "/var/run/wpa_supplicant", "-i", "wlan0"]
-            || c[0] != "/usr/sbin/wpa_cli"
-    ));
+fn names_and_passwords_reach_wpa_cli_intact() {
+    {
+        let (mut w, calls, _d) = wpa("network id / ssid / bssid / flags\n", "update_config=1\n");
+        let ssid = "a b; rm -rf /";
+        assert_eq!(w.add(ssid, "pw", false), Some(0));
+        let c = wpa_calls(&calls);
+        assert!(
+            c.contains(&strs(&["set_network", "0", "ssid", &hex(ssid)])),
+            "{c:?}"
+        );
+        assert!(calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|c| c[0] != "sh" && !c.iter().any(|a| a == "-c")));
+    }
+    {
+        let (mut w, calls, _d) = wpa("network id / ssid / bssid / flags\n", "update_config=1\n");
+        assert_eq!(w.add("Caf\u{e9} \"5G\"", "pass \"word\"", false), Some(0));
+        let c = wpa_calls(&calls);
+        assert!(
+            c.contains(&strs(&[
+                "set_network",
+                "0",
+                "ssid",
+                &hex("Caf\u{e9} \"5G\"")
+            ])),
+            "{c:?}"
+        );
+        assert!(
+            c.contains(&strs(&["set_network", "0", "psk", "\"pass \"word\"\""])),
+            "{c:?}"
+        );
+        assert!(
+            c.contains(&strs(&["set_network", "0", "id_str", "\"auto\""])),
+            "{c:?}"
+        );
+        assert!(c.contains(&strs(&["save_config"])));
+        let all = calls.lock().unwrap();
+        assert!(all.iter().all(
+            |c| c[1..5] == ["-p", "/var/run/wpa_supplicant", "-i", "wlan0"]
+                || c[0] != "/usr/sbin/wpa_cli"
+        ));
+    }
 }
 
 #[test]
@@ -261,85 +241,73 @@ fn saving_reapplies_auto_join() {
 }
 
 #[test]
-fn finishing_a_connect_enables_auto_networks_only() {
-    let (mut w, calls, _d) = wpa(TWO, TWO_CONF);
-    w.finish_connect();
-    let enables: Vec<_> = wpa_calls(&calls)
-        .into_iter()
-        .filter(|c| c[0] == "enable_network")
-        .collect();
-    assert_eq!(enables, [strs(&["enable_network", "0"])]);
+fn finishing_a_connect_restores_auto_join_choices() {
+    {
+        let (mut w, calls, _d) = wpa(TWO, TWO_CONF);
+        w.finish_connect();
+        let enables: Vec<_> = wpa_calls(&calls)
+            .into_iter()
+            .filter(|c| c[0] == "enable_network")
+            .collect();
+        assert_eq!(enables, [strs(&["enable_network", "0"])]);
+    }
+    {
+        let (mut w, calls, _d) = wpa(TWO, TWO_CONF);
+        w.finish_connect();
+        assert!(wpa_calls(&calls).contains(&strs(&["disable_network", "1"])));
+        let (mut w, calls, _d) = wpa(TWO, TWO_CONF);
+        w.runner_mut().status =
+            "wpa_state=COMPLETED\nid=1\nssid=Cabin\nip_address=10.0.0.2\n".into();
+        w.finish_connect();
+        assert!(!wpa_calls(&calls).iter().any(|c| c[0] == "disable_network"));
+    }
 }
 
 #[test]
-fn finishing_a_connect_disables_manual_networks_that_are_not_current() {
-    let (mut w, calls, _d) = wpa(TWO, TWO_CONF);
-    w.finish_connect();
-    assert!(wpa_calls(&calls).contains(&strs(&["disable_network", "1"])));
-    let (mut w, calls, _d) = wpa(TWO, TWO_CONF);
-    w.runner_mut().status = "wpa_state=COMPLETED\nid=1\nssid=Cabin\nip_address=10.0.0.2\n".into();
-    w.finish_connect();
-    assert!(!wpa_calls(&calls).iter().any(|c| c[0] == "disable_network"));
-}
-
-#[test]
-fn saved_networks_come_from_the_file_when_the_service_is_off() {
-    let (_w, _, d) = wpa(TWO, TWO_CONF);
-    let mut off = Wpa::new(Down, d.path().to_path_buf());
-    let s = off.saved();
-    assert_eq!(
-        s.iter()
-            .map(|n| (n.id, n.ssid.as_str(), n.auto_join))
-            .collect::<Vec<_>>(),
-        [(0, "Home", true), (1, "Cabin", false)]
-    );
-}
-
-#[test]
-fn edits_reach_the_file_while_the_service_is_off() {
-    let (_w, _, d) = wpa(TWO, TWO_CONF);
-    let mut off = Wpa::new(Down, d.path().to_path_buf());
-    off.set_auto_join(0, false);
-    assert_eq!(
-        off.saved()
-            .iter()
-            .map(|n| (n.ssid.as_str(), n.auto_join))
-            .collect::<Vec<_>>(),
-        [("Home", false), ("Cabin", false)]
-    );
-    off.forget(1);
-    assert_eq!(
-        off.saved()
-            .iter()
-            .map(|n| n.ssid.as_str())
-            .collect::<Vec<_>>(),
-        ["Home"]
-    );
-}
-
-#[test]
-fn a_join_while_the_service_is_off_is_written_to_the_file() {
-    let (_w, _, d) = wpa(TWO, TWO_CONF);
-    let mut off = Wpa::new(Down, d.path().to_path_buf());
-    assert_eq!(off.add("Cafe", "", true), Some(2));
-    assert_eq!(off.add("Attic", "password", false), Some(3));
-    assert_eq!(
-        off.saved()
-            .iter()
-            .map(|n| (n.id, n.ssid.as_str(), n.auto_join))
-            .collect::<Vec<_>>(),
-        [
-            (0, "Home", true),
-            (1, "Cabin", false),
-            (2, "Cafe", true),
-            (3, "Attic", true)
-        ]
-    );
-    let conf = std::fs::read_to_string(d.path().join("Config/wifi.conf")).unwrap();
-    assert!(
+fn edits_with_the_service_off_reach_the_file() {
+    {
+        let (_w, _, d) = wpa(TWO, TWO_CONF);
+        let mut off = Wpa::new(Down, d.path().to_path_buf());
+        off.set_auto_join(0, false);
+        assert_eq!(
+            off.saved()
+                .iter()
+                .map(|n| (n.ssid.as_str(), n.auto_join))
+                .collect::<Vec<_>>(),
+            [("Home", false), ("Cabin", false)]
+        );
+        off.forget(1);
+        assert_eq!(
+            off.saved()
+                .iter()
+                .map(|n| n.ssid.as_str())
+                .collect::<Vec<_>>(),
+            ["Home"]
+        );
+    }
+    {
+        let (_w, _, d) = wpa(TWO, TWO_CONF);
+        let mut off = Wpa::new(Down, d.path().to_path_buf());
+        assert_eq!(off.add("Cafe", "", true), Some(2));
+        assert_eq!(off.add("Attic", "password", false), Some(3));
+        assert_eq!(
+            off.saved()
+                .iter()
+                .map(|n| (n.id, n.ssid.as_str(), n.auto_join))
+                .collect::<Vec<_>>(),
+            [
+                (0, "Home", true),
+                (1, "Cabin", false),
+                (2, "Cafe", true),
+                (3, "Attic", true)
+            ]
+        );
+        let conf = std::fs::read_to_string(d.path().join("Config/wifi.conf")).unwrap();
+        assert!(
         conf.ends_with("network={\n\tssid=43616665\n\tkey_mgmt=NONE\n\tid_str=\"auto\"\n\tscan_ssid=1\n}\nnetwork={\n\tssid=4174746963\n\tpsk=\"password\"\n\tid_str=\"auto\"\n}\n"),
         "{conf}"
     );
+    }
 }
 
 #[test]

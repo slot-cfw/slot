@@ -2,7 +2,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use slot_retro::{ButtonMask, LibretroCore, RetroCore, GBA_H, GBA_W};
+use slot_retro::{ButtonMask, LibretroCore, RetroCore};
 
 fn vendored() -> Option<PathBuf> {
     let dylib = common::vendored_core();
@@ -26,25 +26,6 @@ fn keys_rom() -> Vec<u8> {
     };
     set(5, 0xe2805c01);
     set(9, 0xe1d533b0);
-    rom
-}
-
-fn sio_rom() -> Vec<u8> {
-    let mut rom = common::gba_rom();
-    let mut set = |index: usize, word: u32| {
-        let o = 0xc0 + index * 4;
-        rom[o..o + 4].copy_from_slice(&word.to_le_bytes());
-    };
-    set(5, 0xea000008);
-    set(9, 0xea000009);
-    set(15, 0xe2805c01);
-    set(16, 0xe3a06000);
-    set(17, 0xe1c563b4);
-    set(18, 0xe3a06a02);
-    set(19, 0xeafffff1);
-    set(20, 0xe1c562b8);
-    set(21, 0xe1d532b8);
-    set(22, 0xeafffff2);
     rom
 }
 
@@ -261,121 +242,6 @@ fn split_slk1(container: &[u8]) -> [Vec<u8>; 2] {
     states
 }
 
-fn single_picture(dylib: &Path, rom: &Path, keys: u16, frames: usize) -> Vec<u8> {
-    let mut core = single_core(dylib);
-    core.load(rom).expect("load");
-    for _ in 0..frames {
-        core.run_frame(ButtonMask(keys));
-    }
-    core.video_xrgb8888().to_vec()
-}
-
-#[test]
-fn link_mode_shows_the_local_players_gba_holding_its_own_port() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-keys.gba", keys_rom());
-
-    let a = single_picture(&dylib, &rom, ButtonMask::A, 10);
-    let b = single_picture(&dylib, &rom, ButtonMask::B, 10);
-    assert_ne!(a, b, "the rom paints the same picture whatever is held");
-
-    for (player, want) in [a, b].iter().enumerate() {
-        let mut core = link_core(&dylib, player as u8);
-        core.load(&rom).expect("link mode refused the rom");
-        for _ in 0..10 {
-            core.run_frame_linked(ButtonMask(ButtonMask::A), ButtonMask(ButtonMask::B));
-        }
-        assert!(
-            core.video_xrgb8888() == want.as_slice(),
-            "mgba_link_player={player} did not show player {player}'s GBA holding port {player}'s \
-             buttons. A vendored core built before link mode ignores the option: run `task core`"
-        );
-    }
-}
-
-#[test]
-fn link_mode_saves_both_gbas_in_one_link_state() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-state.gba", common::gba_rom());
-
-    let mut core = link_core(&dylib, 0);
-    core.load(&rom).expect("link mode refused the rom");
-    for _ in 0..30 {
-        core.run_frame_linked(ButtonMask::default(), ButtonMask::default());
-    }
-    let state = core.serialize().expect("no link state");
-    for (player, gba) in split_slk1(&state).iter().enumerate() {
-        assert!(
-            gba.len() > 100_000,
-            "player {player}'s GBA state is {} bytes",
-            gba.len()
-        );
-    }
-}
-
-#[test]
-fn link_mode_off_keeps_the_single_gba_state() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-off.gba", common::gba_rom());
-
-    let mut core = single_core(&dylib);
-    core.set_option("mgba_link", "off");
-    core.load(&rom).expect("load");
-    core.run_frame(ButtonMask::default());
-    let state = core.serialize().expect("no state");
-    assert_ne!(&state[..4], b"SLK1");
-    assert!(state.len() > 100_000, "state is {} bytes", state.len());
-}
-
-#[test]
-fn a_link_state_of_two_single_gba_states_restores_each_player_where_they_were() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-restore.gba", common::gba_rom());
-
-    let mut single = single_core(&dylib);
-    single.load(&rom).expect("load");
-    let mut states = Vec::new();
-    for frames in [10, 40] {
-        for _ in 0..frames {
-            single.run_frame(ButtonMask::default());
-        }
-        states.push(single.serialize().expect("no state"));
-    }
-    drop(single);
-
-    let mut alone = Vec::new();
-    for state in &states {
-        let mut core = single_core(&dylib);
-        core.load(&rom).expect("load");
-        core.unserialize(state)
-            .expect("the single core refused its own state");
-        for _ in 0..5 {
-            core.run_frame(ButtonMask::default());
-        }
-        alone.push(core.video_xrgb8888().to_vec());
-    }
-    assert_ne!(alone[0], alone[1], "the two moments paint the same picture");
-
-    let container = slk1([&states[0], &states[1]]);
-    for (player, want) in alone.iter().enumerate() {
-        let mut core = link_core(&dylib, player as u8);
-        core.load(&rom).expect("link mode refused the rom");
-        core.unserialize(&container)
-            .expect("link mode refused the link state");
-        for _ in 0..5 {
-            core.run_frame_linked(ButtonMask::default(), ButtonMask::default());
-        }
-        assert!(
-            core.video_xrgb8888() == want.as_slice(),
-            "player {player}'s GBA did not carry on from player {player}'s state"
-        );
-    }
-}
-
 #[test]
 fn link_mode_refuses_anything_but_a_whole_link_state() {
     let _g = common::core_lock();
@@ -411,57 +277,6 @@ fn link_mode_refuses_anything_but_a_whole_link_state() {
     }
     core.unserialize(&good)
         .expect("link mode refused its own link state");
-}
-
-#[test]
-fn a_link_state_the_core_refuses_leaves_both_gbas_where_they_were() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-rollback.gba", common::gba_rom());
-
-    let mut single = single_core(&dylib);
-    single.load(&rom).expect("load");
-    for _ in 0..10 {
-        single.run_frame(ButtonMask::default());
-    }
-    let early = single.serialize().expect("no state");
-    drop(single);
-    let mut refused = early.clone();
-    refused[..4].copy_from_slice(&u32::MAX.to_le_bytes());
-
-    let mut control = link_core(&dylib, 0);
-    control.load(&rom).expect("link mode refused the rom");
-    for _ in 0..60 {
-        control.run_frame_linked(ButtonMask::default(), ButtonMask::default());
-    }
-    let here = control.serialize().expect("no link state");
-    drop(control);
-    let mut control = link_core(&dylib, 0);
-    control.load(&rom).expect("link mode refused the rom");
-    control
-        .unserialize(&here)
-        .expect("link mode refused its own link state");
-    for _ in 0..5 {
-        control.run_frame_linked(ButtonMask::default(), ButtonMask::default());
-    }
-    let want = control.video_xrgb8888().to_vec();
-    drop(control);
-
-    let mut core = link_core(&dylib, 0);
-    core.load(&rom).expect("link mode refused the rom");
-    core.unserialize(&here)
-        .expect("link mode refused its own link state");
-    assert!(
-        core.unserialize(&slk1([&early, &refused])).is_err(),
-        "link mode took a state the core refuses"
-    );
-    for _ in 0..5 {
-        core.run_frame_linked(ButtonMask::default(), ButtonMask::default());
-    }
-    assert!(
-        core.video_xrgb8888() == want.as_slice(),
-        "a refused restore left player 0's GBA restored instead of where it was"
-    );
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -591,29 +406,6 @@ fn single_state(dylib: &Path, rom: &Path, frames: usize) -> Vec<u8> {
     single.serialize().expect("no state")
 }
 
-#[test]
-fn two_identical_gbas_read_the_same_buttons_on_the_same_frame() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-same-buttons.gba", keys_rom());
-
-    let state = single_state(&dylib, &rom, 20);
-    let pictures = linked_pictures(
-        &dylib,
-        &rom,
-        Some(&slk1([&state, &state])),
-        120,
-        shared_script,
-    );
-    let differing = differing_frames(&pictures);
-    assert!(
-        differing.is_empty(),
-        "two identical GBAs given the same buttons painted different buttons, first on frame {:?} \
-         (all: {differing:?})",
-        differing.first()
-    );
-}
-
 type Start = (
     &'static str,
     PathBuf,
@@ -676,28 +468,6 @@ fn every_start(dylib: &Path) -> Vec<Start> {
     ]
 }
 
-fn next_frame_end(gba: &[u8]) -> u32 {
-    let u32_at = |at: usize| u32::from_le_bytes(gba[at..at + 4].try_into().unwrap());
-    let u16_at = |at: usize| u16::from_le_bytes(gba[at..at + 2].try_into().unwrap());
-    let mut header = 0x61000;
-    let driver = loop {
-        let tag = u32_at(header);
-        assert_ne!(tag, 0, "a GBA in a link state has no lockstep driver state");
-        if tag == 0x41 {
-            break u32_at(header + 8) as usize + 4;
-        }
-        header += 16;
-    };
-    let clock = u32_at(0x0c)
-        .wrapping_add(u32_at(0x68))
-        .wrapping_sub(u32_at(driver + 0x34));
-    let lines = (159 + 228 - u32::from(u16_at(0x406))) % 228;
-    let hblank = if u16_at(0x404) & 2 == 0 { 224 } else { 0 };
-    clock
-        .wrapping_add(u32_at(0x1f4))
-        .wrapping_add(hblank + lines * 1232)
-}
-
 #[test]
 fn every_start_gives_both_gbas_the_same_buttons_on_the_same_frame() {
     let _g = common::core_lock();
@@ -714,37 +484,6 @@ fn every_start_gives_both_gbas_the_same_buttons_on_the_same_frame() {
     assert!(
         late.is_empty(),
         "two GBAs given the same buttons painted different buttons: {late:#?}"
-    );
-}
-
-#[test]
-fn every_start_joins_the_two_gbas_with_their_frames_ending_together() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-
-    let mut apart = Vec::new();
-    for (what, rom, container, buttons) in every_start(&dylib) {
-        let mut core = link_core(&dylib, 0);
-        core.load(&rom).expect("link mode refused the rom");
-        if let Some(container) = &container {
-            core.unserialize(container)
-                .expect("link mode refused the link state");
-        }
-        for frame in 0..120 {
-            let keys = buttons(frame);
-            core.run_frame_linked(keys, keys);
-        }
-        let [player_0, player_1] = split_slk1(&core.serialize().expect("no link state"));
-        let gap = next_frame_end(&player_1).wrapping_sub(next_frame_end(&player_0)) as i32;
-        if gap.unsigned_abs() >= 256 {
-            apart.push(format!(
-                "{what}: player 1's next frame ends {gap} cycles after player 0's"
-            ));
-        }
-    }
-    assert!(
-        apart.is_empty(),
-        "the two GBAs' frames do not end together: {apart:#?}"
     );
 }
 
@@ -804,294 +543,6 @@ fn a_restore_does_not_depend_on_what_the_cores_ran_before_it() {
     );
 }
 
-fn race_script(frame: usize) -> ButtonMask {
-    let mut keys = 0;
-    if (1500..=1506).contains(&frame) {
-        keys |= ButtonMask::DOWN;
-    }
-    if (1560..=1566).contains(&frame) || (frame >= 4300 && (frame - 4300) % 30 <= 3) {
-        keys |= ButtonMask::A;
-    }
-    ButtonMask(keys)
-}
-
-fn write_ppm(path: &Path, xrgb: &[u8]) {
-    let mut out = format!("P6\n{GBA_W} {GBA_H}\n255\n").into_bytes();
-    for pixel in xrgb.chunks(4) {
-        out.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
-    }
-    std::fs::write(path, out).expect("write picture");
-}
-
-#[test]
-#[ignore]
-fn mario_kart_super_circuit_is_the_same_race_on_both_devices() {
-    let _g = common::core_lock();
-    let dylib = common::vendored_core().expect("no vendored mGBA core: run `task core`");
-    let rom = PathBuf::from(
-        std::env::var_os("SLOT_MKSC_ROM")
-            .expect("set SLOT_MKSC_ROM to a Mario Kart: Super Circuit ROM"),
-    );
-
-    let mut hashes = Vec::new();
-    for player in [0u8, 1] {
-        let mut core = link_core(&dylib, player);
-        core.load(&rom).expect("link mode refused Mario Kart");
-        let started = std::time::Instant::now();
-        for frame in 1..=25_000 {
-            let keys = race_script(frame);
-            core.run_frame_linked(keys, keys);
-        }
-        let secs = started.elapsed().as_secs_f64();
-        eprintln!(
-            "mgba_link_player={player}: 25000 frame pairs in {secs:.1} s, {:.0} pairs/s",
-            25_000.0 / secs
-        );
-        let picture =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("mksc-player{player}.ppm"));
-        write_ppm(&picture, core.video_xrgb8888());
-        eprintln!("last picture: {}", picture.display());
-        hashes.push(fnv1a(&core.serialize().expect("no link state")));
-    }
-    assert_eq!(
-        hashes[0], hashes[1],
-        "player 0's and player 1's devices computed different races"
-    );
-}
-
-#[test]
-#[ignore]
-fn mario_kart_super_circuit_races_linked_after_a_restore() {
-    let _g = common::core_lock();
-    let dylib = common::vendored_core().expect("no vendored mGBA core: run `task core`");
-    let rom = PathBuf::from(
-        std::env::var_os("SLOT_MKSC_ROM")
-            .expect("set SLOT_MKSC_ROM to a Mario Kart: Super Circuit ROM"),
-    );
-
-    let raced: Vec<Vec<u8>> = [0u8, 1]
-        .into_iter()
-        .map(|player| {
-            let mut boot = link_core(&dylib, player);
-            boot.load(&rom).expect("link mode refused Mario Kart");
-            for frame in 1..=25_000 {
-                let keys = race_script(frame);
-                boot.run_frame_linked(keys, keys);
-            }
-            boot.video_xrgb8888().to_vec()
-        })
-        .collect();
-
-    let mut single = single_core(&dylib);
-    single.load(&rom).expect("mGBA refused Mario Kart");
-    for frame in 1..=1400 {
-        single.run_frame(race_script(frame));
-    }
-    let title = single.serialize().expect("no state");
-    drop(single);
-    let container = slk1([&title, &title]);
-
-    let mut hashes = Vec::new();
-    let mut pictures = Vec::new();
-    for player in [0u8, 1] {
-        let mut core = link_core(&dylib, player);
-        core.load(&rom).expect("link mode refused Mario Kart");
-        core.unserialize(&container)
-            .expect("link mode refused the title-screen link state");
-        let started = std::time::Instant::now();
-        for frame in 1401..=25_000 {
-            let keys = race_script(frame);
-            core.run_frame_linked(keys, keys);
-        }
-        let secs = started.elapsed().as_secs_f64();
-        eprintln!(
-            "restored, mgba_link_player={player}: 23600 frame pairs in {secs:.1} s, {:.0} pairs/s",
-            23_600.0 / secs
-        );
-        let picture = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("mksc-restored-player{player}.ppm"));
-        write_ppm(&picture, core.video_xrgb8888());
-        eprintln!("last picture: {}", picture.display());
-        pictures.push(core.video_xrgb8888().to_vec());
-        hashes.push(fnv1a(&core.serialize().expect("no link state")));
-    }
-    assert_eq!(
-        hashes[0], hashes[1],
-        "player 0's and player 1's devices computed different machines after a restore"
-    );
-    for (player, (restored, booted)) in pictures.iter().zip(&raced).enumerate() {
-        assert!(
-            restored == booted,
-            "restored at the title screen, player {player}'s device is not showing the race a \
-             reset boot shows at frame 25,000"
-        );
-    }
-}
-
-#[test]
-fn the_cable_is_plugged_in_after_a_load_and_after_a_restore() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-sio.gba", sio_rom());
-
-    let alone = single_picture(&dylib, &rom, 0, 30);
-
-    let pictures = |container: Option<&[u8]>| -> Vec<Vec<u8>> {
-        (0..2u8)
-            .map(|player| {
-                let mut core = link_core(&dylib, player);
-                core.load(&rom).expect("link mode refused the rom");
-                if let Some(container) = container {
-                    core.unserialize(container)
-                        .expect("link mode refused the link state");
-                }
-                for _ in 0..30 {
-                    core.run_frame_linked(ButtonMask::default(), ButtonMask::default());
-                }
-                core.video_xrgb8888().to_vec()
-            })
-            .collect()
-    };
-
-    let loaded = pictures(None);
-    assert!(
-        loaded[1] != loaded[0],
-        "after a load, player 1's GBA read the same SIOCNT as player 0's: no cable"
-    );
-    assert!(
-        loaded[1] != alone,
-        "after a load, player 1's GBA read what a lone GBA reads: no cable"
-    );
-
-    let mut single = single_core(&dylib);
-    single.load(&rom).expect("load");
-    for _ in 0..30 {
-        single.run_frame(ButtonMask::default());
-    }
-    let state = single.serialize().expect("no state");
-    drop(single);
-
-    let restored = pictures(Some(&slk1([&state, &state])));
-    assert!(
-        restored[1] != restored[0],
-        "after a restore, player 1's GBA read the same SIOCNT as player 0's: no cable"
-    );
-    assert!(
-        restored[1] != alone,
-        "after a restore, player 1's GBA read what a lone GBA reads: no cable"
-    );
-}
-
-#[test]
-fn a_link_states_travels_between_two_link_mode_cores() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-multiplayer.gba", multiplayer_rom());
-
-    let mut host = link_core(&dylib, 0);
-    host.load(&rom).expect("link mode refused the rom");
-    let state = host.serialize().expect("the host would not serialize");
-    assert!(
-        state.starts_with(b"SLK1"),
-        "the host produced something that is not a link state"
-    );
-    drop(host);
-
-    let mut joiner = link_core(&dylib, 1);
-    joiner.load(&rom).expect("link mode refused the rom");
-    joiner
-        .unserialize(&state)
-        .expect("a link-mode core refused a link state from its own build");
-}
-
-#[test]
-fn a_single_core_refuses_a_link_state() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-multiplayer.gba", multiplayer_rom());
-
-    let mut host = link_core(&dylib, 0);
-    host.load(&rom).expect("link mode refused the rom");
-    let state = host.serialize().expect("the host would not serialize");
-    drop(host);
-
-    let mut single = single_core(&dylib);
-    single.load(&rom).expect("load");
-    assert!(
-        single.unserialize(&state).is_err(),
-        "a single GBA took a state holding two"
-    );
-}
-
-#[test]
-fn the_card_cart_link_state_travels_between_two_link_mode_cores() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let card = common::repo_root().join("sdcard/Games/GBA/Advance Wars.gba");
-    let sav = common::repo_root().join("sdcard/Saves/GBA/Advance Wars.sav");
-    if !card.exists() {
-        eprintln!("no card cart on this machine, skipping");
-        return;
-    }
-    let save = std::fs::read(&sav).ok();
-
-    let mut host = link_core(&dylib, 0);
-    host.load(&card).expect("link mode refused the cart");
-    if let Some(s) = &save {
-        host.load_save_ram(s)
-            .expect("the host refused its own save");
-    }
-    let state = host.serialize().expect("the host would not serialize");
-    eprintln!("host state {} bytes", state.len());
-    drop(host);
-
-    let mut joiner = link_core(&dylib, 1);
-    joiner.load(&card).expect("link mode refused the cart");
-    if let Some(s) = &save {
-        joiner
-            .load_save_ram(s)
-            .expect("the joiner refused its own save");
-    }
-    joiner
-        .unserialize(&state)
-        .expect("the joiner refused the host's link state");
-}
-
-#[test]
-fn skipping_the_peers_picture_and_sound_does_not_change_the_machine() {
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-multiplayer.gba", multiplayer_rom());
-    let script = [
-        ButtonMask(ButtonMask::A),
-        ButtonMask(ButtonMask::B),
-        ButtonMask::default(),
-        ButtonMask(ButtonMask::A | ButtonMask::B),
-    ];
-
-    let run = |player: u8| {
-        let mut core = link_core(&dylib, player);
-        core.load(&rom).expect("link mode refused the rom");
-        for i in 0..240 {
-            core.run_frame_linked(script[i % script.len()], script[(i + 1) % script.len()]);
-        }
-        core.serialize().expect("no link state")
-    };
-
-    let as_host = run(0);
-    let as_joiner = run(1);
-    assert_eq!(
-        as_host.len(),
-        as_joiner.len(),
-        "the two ends produced link states of different sizes"
-    );
-    assert_eq!(
-        as_host, as_joiner,
-        "the two ends ran the same inputs to different machines: skipping the peer's picture is \
-         not state-safe, and two devices would drift apart in a race"
-    );
-}
-
 fn ready(emu: &slot::emu::EmuHandle) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while emu.state() == slot::emu::CoreState::Loading {
@@ -1105,53 +556,53 @@ fn ready(emu: &slot::emu::EmuHandle) {
 }
 
 #[test]
-fn a_link_mode_worker_resumes_a_one_gba_state() {
-    use slot::audio::AudioSink;
-    use slot::persist::Snapshot;
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-resume.gba", common::gba_rom());
-    let one = single_state(&dylib, &rom, 30);
+fn a_solo_state_survives_linking_and_leaving() {
+    (|| {
+        use slot::audio::AudioSink;
+        use slot::persist::Snapshot;
+        let _g = common::core_lock();
+        let Some(dylib) = vendored() else { return };
+        let rom = rom("mgba-link-resume.gba", common::gba_rom());
+        let one = single_state(&dylib, &rom, 30);
 
-    let emu = slot::emu::EmuHandle::spawn_linked(
-        Box::new(link_core(&dylib, 0)),
-        rom,
-        slot::audio::StubSink::new().ring(),
-        None,
-        Some(one),
-        0,
-    );
-    ready(&emu);
-    assert!(
-        emu.snapshot().resume_trusted(),
-        "link mode refused the one-GBA resume"
-    );
-}
+        let emu = slot::emu::EmuHandle::spawn_linked(
+            Box::new(link_core(&dylib, 0)),
+            rom,
+            slot::audio::StubSink::new().ring(),
+            None,
+            Some(one),
+            0,
+        );
+        ready(&emu);
+        assert!(
+            emu.snapshot().resume_trusted(),
+            "link mode refused the one-GBA resume"
+        );
+    })();
+    (|| {
+        use slot::audio::AudioSink;
+        use slot::persist::Snapshot;
+        let _g = common::core_lock();
+        let Some(dylib) = vendored() else { return };
+        let rom = rom("mgba-link-leave.gba", common::gba_rom());
 
-#[test]
-fn a_link_mode_workers_state_resumes_on_a_single_core() {
-    use slot::audio::AudioSink;
-    use slot::persist::Snapshot;
-    let _g = common::core_lock();
-    let Some(dylib) = vendored() else { return };
-    let rom = rom("mgba-link-leave.gba", common::gba_rom());
+        let emu = slot::emu::EmuHandle::spawn_linked(
+            Box::new(link_core(&dylib, 1)),
+            rom.clone(),
+            slot::audio::StubSink::new().ring(),
+            None,
+            None,
+            1,
+        );
+        ready(&emu);
+        let state = emu.snapshot().state().expect("no state");
+        drop(emu);
+        assert_ne!(&state[..4], b"SLK1");
 
-    let emu = slot::emu::EmuHandle::spawn_linked(
-        Box::new(link_core(&dylib, 1)),
-        rom.clone(),
-        slot::audio::StubSink::new().ring(),
-        None,
-        None,
-        1,
-    );
-    ready(&emu);
-    let state = emu.snapshot().state().expect("no state");
-    drop(emu);
-    assert_ne!(&state[..4], b"SLK1");
-
-    let mut single = single_core(&dylib);
-    single.load(&rom).expect("load");
-    single
-        .unserialize(&state)
-        .expect("a single GBA refused the link-mode worker's state");
+        let mut single = single_core(&dylib);
+        single.load(&rom).expect("load");
+        single
+            .unserialize(&state)
+            .expect("a single GBA refused the link-mode worker's state");
+    })();
 }

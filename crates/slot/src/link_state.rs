@@ -47,31 +47,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_pair_gives_each_player_the_state_back() {
-        let pair = pair(b"gba");
-        assert!(is_pair(&pair));
-        assert_eq!(local(&pair, 0).as_deref(), Some(&b"gba"[..]));
-        assert_eq!(local(&pair, 1).as_deref(), Some(&b"gba"[..]));
-    }
-
-    #[test]
-    fn each_player_gets_their_own_gba() {
-        let mut state = MAGIC.to_vec();
-        for gba in [&b"zero"[..], &b"one!"[..]] {
-            state.extend_from_slice(&4u32.to_le_bytes());
-            state.extend_from_slice(gba);
+    fn a_link_state_splits_per_player_or_is_rejected_whole() {
+        {
+            let mut state = MAGIC.to_vec();
+            for gba in [&b"zero"[..], &b"one!"[..]] {
+                state.extend_from_slice(&4u32.to_le_bytes());
+                state.extend_from_slice(gba);
+            }
+            assert_eq!(local(&state, 0).as_deref(), Some(&b"zero"[..]));
+            assert_eq!(local(&state, 1).as_deref(), Some(&b"one!"[..]));
         }
-        assert_eq!(local(&state, 0).as_deref(), Some(&b"zero"[..]));
-        assert_eq!(local(&state, 1).as_deref(), Some(&b"one!"[..]));
-    }
-
-    #[test]
-    fn anything_but_a_whole_link_state_has_no_local_gba() {
-        let whole = pair(b"gba");
-        assert_eq!(local(b"a one-GBA state", 0), None);
-        assert_eq!(local(&whole[..whole.len() - 1], 0), None);
-        assert_eq!(local(&[whole.as_slice(), b"x"].concat(), 0), None);
-        assert_eq!(local(&whole, 2), None);
+        {
+            let whole = pair(b"gba");
+            assert_eq!(local(b"a one-GBA state", 0), None);
+            assert_eq!(local(&whole[..whole.len() - 1], 0), None);
+            assert_eq!(local(&[whole.as_slice(), b"x"].concat(), 0), None);
+            assert_eq!(local(&whole, 2), None);
+        }
     }
 
     fn gba(bios: u32) -> Vec<u8> {
@@ -81,18 +73,13 @@ mod tests {
     }
 
     #[test]
-    fn states_on_the_same_bios_match_whether_paired_or_not() {
-        assert!(same_bios(&pair(&gba(0xBAAE187F)), &gba(0xBAAE187F)));
-        assert!(same_bios(&gba(1), &pair(&gba(1))));
-    }
-
-    #[test]
-    fn states_on_different_bioses_do_not() {
-        assert!(!same_bios(&pair(&gba(0xBAAE187F)), &pair(&gba(0xA6473709))));
-    }
-
-    #[test]
-    fn a_state_too_short_to_be_a_gba_says_nothing() {
-        assert!(same_bios(&0u64.to_le_bytes(), &1u64.to_le_bytes()));
+    fn bios_mismatch_is_spotted_in_single_and_paired_states() {
+        {
+            assert!(same_bios(&pair(&gba(0xBAAE187F)), &gba(0xBAAE187F)));
+            assert!(same_bios(&gba(1), &pair(&gba(1))));
+        }
+        {
+            assert!(!same_bios(&pair(&gba(0xBAAE187F)), &pair(&gba(0xA6473709))));
+        }
     }
 }

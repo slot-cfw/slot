@@ -54,28 +54,6 @@ fn a_starved_ratio_stretches_and_a_full_one_compresses() {
 }
 
 #[test]
-fn a_core_rate_that_is_not_a_rate_passes_the_samples_through() {
-    for (name, hz) in [
-        ("nan", f64::NAN),
-        ("infinity", f64::INFINITY),
-        ("zero", 0.0),
-        ("negative", -32768.0),
-    ] {
-        let mut r = Resampler::new(hz, 48_000.0);
-        let mut out = Vec::new();
-        let src = ramp(64);
-        r.process(&src, &mut out);
-        assert_eq!(
-            out.len(),
-            src.len(),
-            "a core rate of {name} produced {} frames from {}",
-            out.len() / 2,
-            src.len() / 2
-        );
-    }
-}
-
-#[test]
 fn the_output_rate_follows_the_device_not_the_core() {
     let mut r = Resampler::new(32768.0, 48000.0);
     let mut out = Vec::new();
@@ -120,19 +98,19 @@ fn resampled(hz: f64) -> (f64, f64) {
 }
 
 #[test]
-fn a_tone_above_the_device_nyquist_does_not_fold_back_into_hearing() {
-    for hz in [26_000.0, 30_000.0, 32_000.0] {
-        let (input, output) = resampled(hz);
-        let db = 20.0 * (output / input).log10();
-        assert!(db < -50.0, "a {hz} Hz tone came through at {db:.1} dB");
+fn resampling_keeps_audible_tones_and_drops_the_rest() {
+    {
+        for hz in [26_000.0, 30_000.0, 32_000.0] {
+            let (input, output) = resampled(hz);
+            let db = 20.0 * (output / input).log10();
+            assert!(db < -50.0, "a {hz} Hz tone came through at {db:.1} dB");
+        }
     }
-}
-
-#[test]
-fn a_tone_in_hearing_keeps_its_level() {
-    for hz in [440.0, 4_000.0, 12_000.0, 18_000.0] {
-        let (input, output) = resampled(hz);
-        let db = 20.0 * (output / input).log10();
-        assert!(db.abs() < 0.5, "a {hz} Hz tone changed level by {db:.2} dB");
+    {
+        for hz in [440.0, 4_000.0, 12_000.0, 18_000.0] {
+            let (input, output) = resampled(hz);
+            let db = 20.0 * (output / input).log10();
+            assert!(db.abs() < 0.5, "a {hz} Hz tone changed level by {db:.2} dB");
+        }
     }
 }

@@ -477,20 +477,6 @@ impl Responder {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn named(name: &str) -> Responder {
-        Responder {
-            name: Arc::new(Mutex::new(name.into())),
-            stop: Arc::new(AtomicBool::new(false)),
-            thread: None,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn rename(&self, name: &str) {
-        *self.name.lock().unwrap() = name.into();
-    }
-
     pub fn host(&self) -> String {
         let name = self.name.lock().unwrap_or_else(|e| e.into_inner());
         format!("{name}.{DOMAIN}").to_uppercase()

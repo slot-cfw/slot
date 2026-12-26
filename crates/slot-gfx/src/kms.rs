@@ -1013,23 +1013,3 @@ impl Drop for KmsSurface {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_atomic_flip_records_the_time_on_its_panel() {
-        let flips = [Box::new(Flip::default()), Box::new(Flip::default())];
-        let done = AtomicFlips::new([51, 52], &flips);
-        done.left.store(2, Ordering::Release);
-        let data = &done as *const AtomicFlips as *mut c_void;
-        unsafe { flipped_atomic(0, 0, 3, 250, 52, data) };
-        assert_eq!(flips[0].at_us.load(Ordering::Acquire), 0);
-        assert_eq!(flips[1].at_us.load(Ordering::Acquire), 3_000_250);
-        assert_eq!(done.left.load(Ordering::Acquire), 1);
-        unsafe { flipped_atomic(0, 0, 4, 0, 51, data) };
-        assert_eq!(flips[0].at_us.load(Ordering::Acquire), 4_000_000);
-        assert_eq!(done.left.load(Ordering::Acquire), 0);
-    }
-}

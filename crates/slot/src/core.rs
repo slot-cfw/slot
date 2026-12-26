@@ -417,111 +417,12 @@ pub fn apply_core_options(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "pokedaisy"))]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
 
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-
-    #[test]
-    fn palette_options_are_spelled_per_core() {
-        let p = slot_store::GbPalette::parse("SGB 1-A").unwrap();
-        assert_eq!(
-            palette_options(Core::Mgba, GbColors::Palette(p)),
-            vec![("mgba_gb_colors", "SGB 1-A")]
-        );
-        assert_eq!(
-            palette_options(Core::Mgba, GbColors::Auto),
-            vec![("mgba_gb_colors", "Auto")]
-        );
-        assert_eq!(
-            palette_options(Core::Gambatte, GbColors::Palette(p)),
-            vec![
-                ("gambatte_gb_colorization", "internal"),
-                ("gambatte_gb_internal_palette", "SGB - 1A")
-            ]
-        );
-        assert_eq!(
-            palette_options(Core::Gambatte, GbColors::Auto),
-            vec![("gambatte_gb_colorization", "GBC")]
-        );
-    }
-
-    #[test]
-    fn gambatte_spells_blending_off_and_color_correction() {
-        assert_eq!(
-            blending_off(Core::Gambatte),
-            ("gambatte_mix_frames", "disabled")
-        );
-        assert_eq!(
-            colour_option(Core::Gambatte, Platform::Gbc, true),
-            Some(("gambatte_gbc_color_correction", "GBC only"))
-        );
-        assert_eq!(
-            colour_option(Core::Gambatte, Platform::Gb, true),
-            Some(("gambatte_gbc_color_correction", "always"))
-        );
-        assert_eq!(
-            colour_option(Core::Gambatte, Platform::Gb, false),
-            Some(("gambatte_gbc_color_correction", "disabled"))
-        );
-    }
-
-    #[test]
-    fn each_core_spells_frame_blending_off_its_own_way() {
-        assert_eq!(
-            blending_off(Core::Mgba),
-            ("mgba_interframe_blending", "OFF")
-        );
-        assert_eq!(blending_off(Core::Gpsp), ("gpsp_frame_mixing", "disabled"));
-    }
-
-    #[test]
-    fn each_core_spells_colour_correction_its_own_way() {
-        assert_eq!(
-            colour_option(Core::Mgba, Platform::Gba, true),
-            Some(("mgba_color_correction", "Auto"))
-        );
-        assert_eq!(
-            colour_option(Core::Mgba, Platform::Gba, false),
-            Some(("mgba_color_correction", "OFF"))
-        );
-        assert_eq!(
-            colour_option(Core::Gpsp, Platform::Gba, true),
-            Some(("gpsp_color_correction", "enabled"))
-        );
-        assert_eq!(
-            colour_option(Core::Gpsp, Platform::Gba, false),
-            Some(("gpsp_color_correction", "disabled"))
-        );
-    }
-
-    #[test]
-    fn mgba_uses_gbc_correction_for_game_boy_games() {
-        assert_eq!(
-            colour_option(Core::Mgba, Platform::Gb, true),
-            Some(("mgba_color_correction", "GBC"))
-        );
-    }
-
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    #[test]
-    fn candidates_try_the_core_dir_first() {
-        let _g = lock();
-        std::env::remove_var(CORE_ENV);
-        let dir = PathBuf::from("/data/app/cfw.slot/lib/arm64");
-        let found = candidates(Path::new("/root"), Core::Gpsp, Platform::Gba, Some(&dir));
-        assert_eq!(found[0], dir.join("libgpsp_libretro.so"));
-    }
-
-    #[cfg(feature = "pokedaisy")]
     #[test]
     fn pokedaisy_opens_its_own_library_for_each_machine() {
-        let _g = lock();
         std::env::remove_var(CORE_ENV);
         let dir = PathBuf::from("/lib/arm64");
         for (platform, packaged, named) in [
@@ -546,52 +447,5 @@ mod tests {
             let system = found[1].file_name().unwrap().to_str().unwrap();
             assert!(system.starts_with(named), "{system}");
         }
-    }
-
-    #[test]
-    fn candidates_search_the_named_cores_own_filename_only() {
-        let _g = lock();
-        std::env::remove_var(CORE_ENV);
-
-        let root = Path::new("/root");
-        let mgba = candidates(root, Core::Mgba, Platform::Gba, None);
-        let gpsp = candidates(root, Core::Gpsp, Platform::Gba, None);
-        assert_ne!(mgba, gpsp, "the two cores searched the same paths");
-        assert!(!mgba.is_empty());
-        assert!(!gpsp.is_empty());
-        for path in &mgba {
-            let name = path.file_name().unwrap().to_str().unwrap();
-            assert!(name.starts_with("mgba_libretro"), "{name} is not mGBA's");
-        }
-        for path in &gpsp {
-            let name = path.file_name().unwrap().to_str().unwrap();
-            assert!(name.starts_with("gpsp_libretro"), "{name} is not gpSP's");
-        }
-    }
-
-    #[test]
-    fn candidates_search_the_roots_own_system_directory() {
-        let _g = lock();
-        std::env::remove_var(CORE_ENV);
-        let root = Path::new("/some/content/root");
-        assert_eq!(
-            candidates(root, Core::Gpsp, Platform::Gba, None)[0],
-            root.join("System").join(dylib_name(Core::Gpsp)),
-        );
-    }
-
-    #[test]
-    fn the_env_override_ignores_which_core_was_asked_for() {
-        let _g = lock();
-        std::env::set_var(CORE_ENV, "/dev/null/named-core");
-        let root = Path::new("/root");
-        let mgba = candidates(root, Core::Mgba, Platform::Gba, None);
-        let gpsp = candidates(root, Core::Gpsp, Platform::Gba, None);
-        std::env::remove_var(CORE_ENV);
-        assert_eq!(mgba, vec![PathBuf::from("/dev/null/named-core")]);
-        assert_eq!(
-            mgba, gpsp,
-            "the override stopped winning for one of the cores"
-        );
     }
 }

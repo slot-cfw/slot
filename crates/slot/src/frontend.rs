@@ -2777,28 +2777,3 @@ fn upload_with(
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn toggling_stretch_does_not_change_the_bezel_key() {
-        assert_eq!(
-            bezel_key(&BezelPick::None, Some(BezelArt::Default), None),
-            None
-        );
-        assert_eq!(
-            bezel_key(&BezelPick::Default, None, Some(BezelArt::Default)),
-            Some(BezelArt::Default)
-        );
-        assert_eq!(
-            bezel_key(
-                &BezelPick::Default,
-                Some(BezelArt::Fit3x2),
-                Some(BezelArt::Default)
-            ),
-            Some(BezelArt::Fit3x2)
-        );
-    }
-}

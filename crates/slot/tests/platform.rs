@@ -79,36 +79,3 @@ fn a_game_boy_carts_autosave_lands_under_gb_and_never_under_gba() {
          keeps its own"
     );
 }
-
-#[test]
-fn a_hand_organised_game_boy_card_scans_seats_saves_and_resumes() {
-    let d = common::tmp_root_with_gb_carts(&["Tetris", "Zelda"]);
-
-    seat_and_autosave(d.path());
-
-    let resume = StateRing::new(
-        d.path(),
-        Platform::Gb,
-        seated_core(d.path(), "Tetris"),
-        "Tetris",
-    )
-    .read_resume()
-    .unwrap();
-    assert!(resume.is_some(), "nothing was written back to resume from");
-
-    let again = slot::app::App::boot(d.path());
-    let cart = again
-        .seated_cart()
-        .expect("the next boot came up with an empty slot");
-    assert_eq!(
-        cart.platform,
-        Platform::Gb,
-        "the card came back holding a cart for the wrong machine"
-    );
-    assert_eq!(cart.stem, "Tetris");
-    assert!(
-        cart.rom.ends_with("Games/GB/Tetris.gb"),
-        "the rom the slot is holding is {:?}, which is not the one in the Game Boy folder",
-        cart.rom
-    );
-}

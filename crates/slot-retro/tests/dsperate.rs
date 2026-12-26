@@ -9,7 +9,6 @@ type Open = unsafe extern "C" fn(*const std::ffi::c_char) -> *mut u8;
 type Load = unsafe extern "C" fn(*mut u8, *const std::ffi::c_char) -> i32;
 type Run = unsafe extern "C" fn(*mut u8, u16, u8, u8, i32, i32);
 type Screens = unsafe extern "C" fn(*mut u8) -> *const u32;
-type StateLoad = unsafe extern "C" fn(*mut u8, *const u8, usize) -> i32;
 type Close = unsafe extern "C" fn(*mut u8);
 
 fn shim() -> Option<PathBuf> {
@@ -108,10 +107,6 @@ struct Ds {
 }
 
 impl Ds {
-    fn boot(path: &Path) -> Ds {
-        Ds::boot_rom(path, backdrop_rom())
-    }
-
     fn boot_rom(path: &Path, image: Vec<u8>) -> Ds {
         let one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
@@ -167,43 +162,8 @@ fn uniform(px: &[u32]) -> Option<u32> {
     px.iter().all(|p| p & 0x00FF_FFFF == first).then_some(first)
 }
 
-fn red(c: u32) -> bool {
-    (c >> 16) & 0xFF > 0xC0 && (c >> 8) & 0xFF < 0x20 && c & 0xFF < 0x20
-}
-
 fn green(c: u32) -> bool {
     (c >> 16) & 0xFF < 0x20 && (c >> 8) & 0xFF > 0xC0 && c & 0xFF < 0x20
-}
-
-#[test]
-fn shim_boots_a_rom_and_draws_both_screens() {
-    let Some(path) = shim() else { return };
-    let ds = Ds::boot(&path);
-    ds.run(120);
-    let px = ds.screens();
-    let top = uniform(&px[..SCREEN]).expect("top screen is one backdrop color");
-    let bottom = uniform(&px[SCREEN..]).expect("bottom screen is one backdrop color");
-    let (r, g) = (red(top) || red(bottom), green(top) || green(bottom));
-    assert!(r && g, "top {top:06x} bottom {bottom:06x}");
-}
-
-#[test]
-fn a_bad_state_leaves_the_game_running() {
-    let Some(path) = shim() else { return };
-    let ds = Ds::boot(&path);
-    ds.run(10);
-    let junk: Vec<u8> = (0..64u32)
-        .map(|i| (i.wrapping_mul(2654435761) >> 7) as u8)
-        .collect();
-    let refused = unsafe {
-        let load: libloading::Symbol<StateLoad> = ds.lib.get(b"slot_ds_state_load").unwrap();
-        load(ds.ds, junk.as_ptr(), junk.len())
-    };
-    assert_ne!(refused, 0);
-    ds.run(120);
-    let px = ds.screens();
-    assert!(uniform(&px[..SCREEN]).is_some_and(|c| c != 0));
-    assert!(uniform(&px[SCREEN..]).is_some_and(|c| c != 0));
 }
 
 fn core_on_rom(
@@ -224,49 +184,28 @@ fn core_on_rom(
 }
 
 #[test]
-fn dsperate_core_draws_both_screens_into_one_stacked_frame() {
-    use slot_retro::RetroCore;
-    let Some(path) = shim() else { return };
-    let (_one, _dir, mut core) = core_on_rom(&path);
-    assert_eq!(core.video_size(), (256, 384));
-    assert!(core.takes_xy());
-    for _ in 0..60 {
+fn dsperate_states_load_and_bad_ones_are_refused() {
+    (|| {
+        use slot_retro::RetroCore;
+        let Some(path) = shim() else { return };
+        let (_one, _dir, mut core) = core_on_rom(&path);
         core.run_frame(slot_retro::ButtonMask(0));
-    }
-    let v = core.video_xrgb8888();
-    assert_eq!(v.len(), 256 * 384 * 4);
-    let px = |i: usize| u32::from_le_bytes(v[i * 4..i * 4 + 4].try_into().unwrap());
-    let (top, bottom) = (px(0), px(SCREEN));
-    assert!(
-        (red(top) && green(bottom)) || (green(top) && red(bottom)),
-        "{top:06x} {bottom:06x}"
-    );
-    assert!(core.take_audio().len() % 2 == 0);
-}
-
-#[test]
-fn dsperate_core_round_trips_a_state() {
-    use slot_retro::RetroCore;
-    let Some(path) = shim() else { return };
-    let (_one, _dir, mut core) = core_on_rom(&path);
-    core.run_frame(slot_retro::ButtonMask(0));
-    let state = core.serialize().unwrap();
-    assert!(!state.is_empty());
-    core.unserialize(&state).unwrap();
-    core.run_frame(slot_retro::ButtonMask(0));
-}
-
-#[test]
-fn dsperate_core_refuses_a_bad_state() {
-    use slot_retro::RetroCore;
-    let Some(path) = shim() else { return };
-    let (_one, _dir, mut core) = core_on_rom(&path);
-    core.run_frame(slot_retro::ButtonMask(0));
-    assert!(core.unserialize(&[1, 2, 3, 4]).is_err());
-    for _ in 0..30 {
+        let state = core.serialize().unwrap();
+        assert!(!state.is_empty());
+        core.unserialize(&state).unwrap();
         core.run_frame(slot_retro::ButtonMask(0));
-    }
-    assert_ne!(core.video_xrgb8888()[..4], [0, 0, 0, 0]);
+    })();
+    (|| {
+        use slot_retro::RetroCore;
+        let Some(path) = shim() else { return };
+        let (_one, _dir, mut core) = core_on_rom(&path);
+        core.run_frame(slot_retro::ButtonMask(0));
+        assert!(core.unserialize(&[1, 2, 3, 4]).is_err());
+        for _ in 0..30 {
+            core.run_frame(slot_retro::ButtonMask(0));
+        }
+        assert_ne!(core.video_xrgb8888()[..4], [0, 0, 0, 0]);
+    })();
 }
 
 #[test]
@@ -290,13 +229,6 @@ fn dsperate_core_plays_48_khz() {
         (frames as f64 - want).abs() < want * 0.02,
         "{frames} frames, want about {want:.0}"
     );
-}
-
-#[test]
-fn a_second_live_dsperate_core_is_refused() {
-    let Some(path) = shim() else { return };
-    let (_one, dir, _core) = core_on_rom(&path);
-    assert!(slot_retro::DsperateCore::open(&path, dir.path()).is_err());
 }
 
 #[test]

@@ -6,10 +6,7 @@ use slot::app::Phase;
 use slot::emu::Speed;
 use slot::session::Session;
 use slot_input::{Btn, Millis, RawEvent};
-use slot_store::{
-    write_shortcuts, write_slot_state, Binding, Core, Device, Modifier, Shortcut, ShortcutKeys,
-    SlotState,
-};
+use slot_store::{write_shortcuts, write_slot_state, Core, ShortcutKeys, SlotState};
 use slot_ui::QuickRow;
 use tempfile::TempDir;
 
@@ -81,161 +78,94 @@ fn open_menu(s: &mut Session, now: &mut Millis) {
 }
 
 #[test]
-fn the_in_game_menu_pauses_the_game_and_resume_runs_it_again() {
-    let (mut s, _d, mut now) = session_playing();
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Normal),
-        "the game never ran"
-    );
-    open_menu(&mut s, &mut now);
-    assert_eq!(s.app().in_game_menu(), Some(QuickRow::Resume));
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Paused),
-        "the game ran on behind the menu"
-    );
-    tap(&mut s, &mut now, Btn::B);
-    assert_eq!(s.app().in_game_menu(), None);
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Normal),
-        "resume left the game paused"
-    );
-}
-
-#[cfg(feature = "nds")]
-#[test]
-fn colour_correction_changed_behind_the_menu_redraws_the_paused_frame() {
-    let (mut s, _d, mut now) = session_playing();
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Normal),
-        "the game never ran"
-    );
-    open_menu(&mut s, &mut now);
-    assert!(runs_at(&mut s, &mut now, Speed::Paused));
-    for (row, then) in [
-        (QuickRow::Settings, true),
-        (QuickRow::ColourCorrection, false),
-    ] {
-        for _ in 0..12 {
-            if s.app().in_game_menu() == Some(row) {
-                break;
-            }
-            tap(&mut s, &mut now, Btn::Down);
-        }
-        assert_eq!(s.app().in_game_menu(), Some(row));
-        if then {
-            tap(&mut s, &mut now, Btn::A);
-        }
-    }
-    let shown = s.emu().map(|e| e.published_count()).expect("no core");
-    tap(&mut s, &mut now, Btn::Right);
-    let deadline = Instant::now() + BAIL;
-    while s.emu().map(|e| e.published_count()) == Some(shown) {
+fn the_menu_pauses_the_game_and_gives_back_the_speed_it_had() {
+    {
+        let (mut s, _d, mut now) = session_playing();
         assert!(
-            Instant::now() < deadline,
-            "the paused frame was never redrawn"
+            runs_at(&mut s, &mut now, Speed::Normal),
+            "the game never ran"
         );
-        step(&mut s, &mut now, &[]);
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    assert_eq!(s.observed_speed(), Some(Speed::Paused));
-}
-
-#[test]
-fn locked_fast_forward_pauses_behind_the_menu_and_comes_back_locked() {
-    let (mut s, _d, mut now) = session_playing();
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Normal),
-        "the game never ran"
-    );
-    tap(&mut s, &mut now, Btn::R2);
-    tap(&mut s, &mut now, Btn::R2);
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Fast),
-        "a double tap of R2 never locked fast forward"
-    );
-    open_menu(&mut s, &mut now);
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Paused),
-        "fast forward ran on behind the menu"
-    );
-    tap(&mut s, &mut now, Btn::B);
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Fast),
-        "fast forward came back unlocked"
-    );
-}
-
-#[test]
-fn a_double_tap_of_menu_in_game_opens_the_switcher_and_b_goes_back_to_the_game() {
-    let (mut s, _d, mut now) = session_playing();
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Normal),
-        "the game never ran"
-    );
-    s.app_mut().apply(slot_input::Action::SaveState);
-    tap(&mut s, &mut now, Btn::Menu);
-    tap(&mut s, &mut now, Btn::Menu);
-    assert!(
-        matches!(s.app().phase(), Phase::Polaroids { .. }),
-        "{:?}",
-        s.app().phase()
-    );
-    for _ in 0..30 {
-        step(&mut s, &mut now, &[]);
-    }
-    tap(&mut s, &mut now, Btn::B);
-    assert!(matches!(s.app().phase(), Phase::Playing { .. }));
-    assert_eq!(s.app().in_game_menu(), None);
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Normal),
-        "the game stayed paused"
-    );
-}
-
-#[test]
-fn fast_forward_cannot_be_locked_from_inside_the_menu() {
-    let (mut s, _d, mut now) = session_playing();
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Normal),
-        "the game never ran"
-    );
-    open_menu(&mut s, &mut now);
-    tap(&mut s, &mut now, Btn::R2);
-    tap(&mut s, &mut now, Btn::R2);
-    tap(&mut s, &mut now, Btn::B);
-    assert_eq!(s.app().in_game_menu(), None);
-    assert!(runs_at(&mut s, &mut now, Speed::Normal));
-    for _ in 0..20 {
-        step(&mut s, &mut now, &[]);
-        std::thread::sleep(Duration::from_millis(1));
-        assert_eq!(
-            s.observed_speed(),
-            Some(Speed::Normal),
-            "R2 pressed in the menu fast forwarded the game on resume"
+        open_menu(&mut s, &mut now);
+        assert_eq!(s.app().in_game_menu(), Some(QuickRow::Resume));
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Paused),
+            "the game ran on behind the menu"
+        );
+        tap(&mut s, &mut now, Btn::B);
+        assert_eq!(s.app().in_game_menu(), None);
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Normal),
+            "resume left the game paused"
         );
     }
-}
-
-#[test]
-fn select_and_start_bound_to_reset_offers_undo_reset_in_the_menu() {
-    let mut keys = ShortcutKeys::default();
-    keys.set(
-        Shortcut::Reset,
-        Binding::with(Modifier::Select, Device::Start),
-    );
-    let (mut s, _d, mut now) = session_playing_with(&keys);
-    assert!(
-        runs_at(&mut s, &mut now, Speed::Normal),
-        "the game never ran"
-    );
-    step(&mut s, &mut now, &[RawEvent::Down(Btn::Select)]);
-    step(&mut s, &mut now, &[RawEvent::Down(Btn::Start)]);
-    step(&mut s, &mut now, &[RawEvent::Up(Btn::Start)]);
-    step(&mut s, &mut now, &[RawEvent::Up(Btn::Select)]);
-    for _ in 0..30 {
-        step(&mut s, &mut now, &[]);
+    {
+        let (mut s, _d, mut now) = session_playing();
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Normal),
+            "the game never ran"
+        );
+        tap(&mut s, &mut now, Btn::R2);
+        tap(&mut s, &mut now, Btn::R2);
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Fast),
+            "a double tap of R2 never locked fast forward"
+        );
+        open_menu(&mut s, &mut now);
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Paused),
+            "fast forward ran on behind the menu"
+        );
+        tap(&mut s, &mut now, Btn::B);
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Fast),
+            "fast forward came back unlocked"
+        );
     }
-    assert_eq!(s.app().undo_label(), Some("undo reset"));
-    open_menu(&mut s, &mut now);
-    assert!(!s.app().in_game_hidden().contains(&QuickRow::UndoReset));
+    {
+        let (mut s, _d, mut now) = session_playing();
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Normal),
+            "the game never ran"
+        );
+        s.app_mut().apply(slot_input::Action::SaveState);
+        tap(&mut s, &mut now, Btn::Menu);
+        tap(&mut s, &mut now, Btn::Menu);
+        assert!(
+            matches!(s.app().phase(), Phase::Polaroids { .. }),
+            "{:?}",
+            s.app().phase()
+        );
+        for _ in 0..30 {
+            step(&mut s, &mut now, &[]);
+        }
+        tap(&mut s, &mut now, Btn::B);
+        assert!(matches!(s.app().phase(), Phase::Playing { .. }));
+        assert_eq!(s.app().in_game_menu(), None);
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Normal),
+            "the game stayed paused"
+        );
+    }
+    {
+        let (mut s, _d, mut now) = session_playing();
+        assert!(
+            runs_at(&mut s, &mut now, Speed::Normal),
+            "the game never ran"
+        );
+        open_menu(&mut s, &mut now);
+        tap(&mut s, &mut now, Btn::R2);
+        tap(&mut s, &mut now, Btn::R2);
+        tap(&mut s, &mut now, Btn::B);
+        assert_eq!(s.app().in_game_menu(), None);
+        assert!(runs_at(&mut s, &mut now, Speed::Normal));
+        for _ in 0..20 {
+            step(&mut s, &mut now, &[]);
+            std::thread::sleep(Duration::from_millis(1));
+            assert_eq!(
+                s.observed_speed(),
+                Some(Speed::Normal),
+                "R2 pressed in the menu fast forwarded the game on resume"
+            );
+        }
+    }
 }

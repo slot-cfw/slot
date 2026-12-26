@@ -78,52 +78,50 @@ fn lit() -> (Power, Arc<AtomicU8>) {
 }
 
 #[test]
-fn the_lid_restores_the_level_it_darkened() {
-    let (mut p, step) = lit();
-    p.set_backlight(7);
-    p.on_close();
-    assert_eq!(step.load(Ordering::Relaxed), 0, "the panel stayed lit");
-    p.on_open();
-    assert_eq!(step.load(Ordering::Relaxed), 7);
+fn the_lid_restores_the_right_backlight_level() {
+    {
+        let (mut p, step) = lit();
+        p.set_backlight(7);
+        p.on_close();
+        assert_eq!(step.load(Ordering::Relaxed), 0, "the panel stayed lit");
+        p.on_open();
+        assert_eq!(step.load(Ordering::Relaxed), 7);
+    }
+    {
+        let (mut p, step) = lit();
+        p.set_backlight(4);
+        p.on_close();
+        p.on_close();
+        p.on_open();
+        assert_eq!(step.load(Ordering::Relaxed), 4);
+    }
+    {
+        let (mut p, step) = lit();
+        p.set_backlight(2);
+        p.on_close();
+        p.set_backlight(9);
+        assert_eq!(step.load(Ordering::Relaxed), 0);
+        p.on_open();
+        assert_eq!(step.load(Ordering::Relaxed), 9);
+    }
 }
 
 #[test]
-fn closing_twice_does_not_swallow_the_level() {
-    let (mut p, step) = lit();
-    p.set_backlight(4);
-    p.on_close();
-    p.on_close();
-    p.on_open();
-    assert_eq!(step.load(Ordering::Relaxed), 4);
-}
-
-#[test]
-fn a_level_set_while_shut_waits_for_the_open() {
-    let (mut p, step) = lit();
-    p.set_backlight(2);
-    p.on_close();
-    p.set_backlight(9);
-    assert_eq!(step.load(Ordering::Relaxed), 0);
-    p.on_open();
-    assert_eq!(step.load(Ordering::Relaxed), 9);
-}
-
-#[test]
-fn closing_the_lid_puts_the_handheld_to_sleep_after_darkening_it() {
-    let (mut p, step, sleeps) = sleepy();
-    p.set_backlight(6);
-    p.on_close();
-    assert_eq!(step.load(Ordering::Relaxed), 0);
-    assert_eq!(sleeps.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn a_second_close_does_not_ask_for_a_second_sleep() {
-    let (mut p, _, sleeps) = sleepy();
-    p.on_close();
-    p.on_close();
-    assert_eq!(sleeps.load(Ordering::Relaxed), 1);
-    p.on_open();
-    p.on_close();
-    assert_eq!(sleeps.load(Ordering::Relaxed), 2);
+fn each_lid_close_asks_the_os_to_sleep_once() {
+    {
+        let (mut p, step, sleeps) = sleepy();
+        p.set_backlight(6);
+        p.on_close();
+        assert_eq!(step.load(Ordering::Relaxed), 0);
+        assert_eq!(sleeps.load(Ordering::Relaxed), 1);
+    }
+    {
+        let (mut p, _, sleeps) = sleepy();
+        p.on_close();
+        p.on_close();
+        assert_eq!(sleeps.load(Ordering::Relaxed), 1);
+        p.on_open();
+        p.on_close();
+        assert_eq!(sleeps.load(Ordering::Relaxed), 2);
+    }
 }

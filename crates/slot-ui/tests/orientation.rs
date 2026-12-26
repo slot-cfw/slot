@@ -57,32 +57,26 @@ fn shown(exif: Option<Vec<u8>>, w: u32, h: u32) -> Vec<[u8; 3]> {
 }
 
 #[test]
-fn art_without_exif_is_left_alone() {
-    assert_eq!(shown(None, 2, 1), [RED, BLUE]);
-    assert_eq!(shown(Some(exif(1, true)), 2, 1), [RED, BLUE]);
-}
-
-#[test]
-fn a_rotated_180_tag_turns_the_picture_round() {
-    assert_eq!(shown(Some(exif(3, true)), 2, 1), [BLUE, RED]);
-    assert_eq!(shown(Some(exif(3, false)), 2, 1), [BLUE, RED]);
-}
-
-#[test]
-fn a_mirrored_tag_flips_the_picture() {
-    assert_eq!(shown(Some(exif(2, true)), 2, 1), [BLUE, RED]);
-    assert_eq!(shown(Some(exif(4, true)), 2, 1), [RED, BLUE]);
-}
-
-#[test]
-fn quarter_turn_tags_stand_the_picture_up() {
-    assert_eq!(shown(Some(exif(6, true)), 1, 2), [RED, BLUE]);
-    assert_eq!(shown(Some(exif(8, true)), 1, 2), [BLUE, RED]);
-    assert_eq!(shown(Some(exif(5, true)), 1, 2), [RED, BLUE]);
-    assert_eq!(shown(Some(exif(7, true)), 1, 2), [BLUE, RED]);
-}
-
-#[test]
-fn a_damaged_exif_chunk_still_shows_the_art() {
-    assert_eq!(shown(Some(b"MM\0*junk".to_vec()), 2, 1), [RED, BLUE]);
+fn exif_orientation_is_read_and_damage_is_ignored() {
+    {
+        assert_eq!(shown(None, 2, 1), [RED, BLUE]);
+        assert_eq!(shown(Some(exif(1, true)), 2, 1), [RED, BLUE]);
+    }
+    {
+        assert_eq!(shown(Some(exif(3, true)), 2, 1), [BLUE, RED]);
+        assert_eq!(shown(Some(exif(3, false)), 2, 1), [BLUE, RED]);
+    }
+    {
+        assert_eq!(shown(Some(exif(2, true)), 2, 1), [BLUE, RED]);
+        assert_eq!(shown(Some(exif(4, true)), 2, 1), [RED, BLUE]);
+    }
+    {
+        assert_eq!(shown(Some(exif(6, true)), 1, 2), [RED, BLUE]);
+        assert_eq!(shown(Some(exif(8, true)), 1, 2), [BLUE, RED]);
+        assert_eq!(shown(Some(exif(5, true)), 1, 2), [RED, BLUE]);
+        assert_eq!(shown(Some(exif(7, true)), 1, 2), [BLUE, RED]);
+    }
+    {
+        assert_eq!(shown(Some(b"MM\0*junk".to_vec()), 2, 1), [RED, BLUE]);
+    }
 }

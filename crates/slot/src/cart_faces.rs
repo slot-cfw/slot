@@ -213,32 +213,24 @@ mod tests {
     }
 
     #[test]
-    fn a_face_built_from_an_old_cart_is_thrown_away() {
-        let mut b = Building::default();
-        let old = cart("A");
-        let mut new = old.clone();
-        new.label = Some("new.png".into());
-        assert!(b.start((0, 0), &old));
-        assert!(!b.start((0, 0), &new));
-        assert!(!b.finish((0, 0), Some(&new)));
-        assert!(b.start((0, 0), &new));
-        assert!(b.finish((0, 0), Some(&new)));
-    }
-
-    #[test]
-    fn the_same_cart_asked_twice_builds_once_and_lands() {
-        let mut b = Building::default();
-        assert!(b.start((0, 0), &cart("A")));
-        assert!(!b.start((0, 0), &cart("A")));
-        assert!(b.finish((0, 0), Some(&cart("A"))));
-    }
-
-    #[test]
-    fn a_face_whose_seat_now_holds_another_cart_is_thrown_away() {
-        let mut b = Building::default();
-        assert!(b.start((3, 0), &cart("A")));
-        assert!(!b.finish((3, 0), Some(&cart("B"))));
-        assert!(b.start((3, 1), &cart("A")));
-        assert!(!b.finish((3, 1), None));
+    fn a_late_face_never_lands_on_another_cart() {
+        {
+            let mut b = Building::default();
+            let old = cart("A");
+            let mut new = old.clone();
+            new.label = Some("new.png".into());
+            assert!(b.start((0, 0), &old));
+            assert!(!b.start((0, 0), &new));
+            assert!(!b.finish((0, 0), Some(&new)));
+            assert!(b.start((0, 0), &new));
+            assert!(b.finish((0, 0), Some(&new)));
+        }
+        {
+            let mut b = Building::default();
+            assert!(b.start((3, 0), &cart("A")));
+            assert!(!b.finish((3, 0), Some(&cart("B"))));
+            assert!(b.start((3, 1), &cart("A")));
+            assert!(!b.finish((3, 1), None));
+        }
     }
 }

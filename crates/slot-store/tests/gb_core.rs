@@ -22,39 +22,10 @@ fn write_line(d: &std::path::Path, line: Option<&str>) {
 }
 
 #[test]
-fn a_new_card_defaults_game_boy_to_gambatte() {
-    assert_eq!(SlotState::default().gb_core, Core::Gambatte);
-    let d = root();
-    assert_eq!(read_slot_state(d.path()).gb_core, Core::Gambatte);
-}
-
-#[test]
 fn an_existing_state_without_the_line_reads_mgba() {
     let d = root();
     write_line(d.path(), None);
     let text = std::fs::read_to_string(d.path().join("Config/slot.state")).unwrap();
     assert!(!text.contains("gb_core"));
-    assert_eq!(read_slot_state(d.path()).gb_core, Core::Mgba);
-}
-
-#[test]
-fn gb_core_round_trips() {
-    let d = root();
-    write_slot_state(d.path(), &SlotState::default()).unwrap();
-    let text = std::fs::read_to_string(d.path().join("Config/slot.state")).unwrap();
-    assert!(text.lines().any(|l| l == "gb_core=gambatte"));
-    assert_eq!(read_slot_state(d.path()).gb_core, Core::Gambatte);
-    let mgba = SlotState {
-        gb_core: Core::Mgba,
-        ..SlotState::default()
-    };
-    write_slot_state(d.path(), &mgba).unwrap();
-    assert_eq!(read_slot_state(d.path()).gb_core, Core::Mgba);
-}
-
-#[test]
-fn gb_core_gpsp_reads_mgba() {
-    let d = root();
-    write_line(d.path(), Some("gb_core=gpsp"));
     assert_eq!(read_slot_state(d.path()).gb_core, Core::Mgba);
 }

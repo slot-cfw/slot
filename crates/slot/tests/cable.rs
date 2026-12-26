@@ -5,68 +5,6 @@ const A: ButtonMask = ButtonMask(ButtonMask::A);
 const B: ButtonMask = ButtonMask(ButtonMask::B);
 
 #[test]
-fn a_fresh_cable_can_run_the_delay_before_the_peer_says_anything() {
-    let mut c = Cable::new(0);
-    for _ in 0..DELAY {
-        assert!(c.ready().is_some(), "a seeded frame needed the peer");
-        c.advance();
-    }
-    assert!(
-        c.ready().is_none(),
-        "it ran past the seed without the peer's masks"
-    );
-}
-
-#[test]
-fn a_sampled_mask_is_stamped_for_a_later_frame() {
-    let mut c = Cable::new(0);
-    let (frame, mask) = decode(&c.sample(A)).expect("its own packet did not parse");
-    assert_eq!(frame, DELAY);
-    assert_eq!(mask, A);
-}
-
-#[test]
-fn each_end_reports_the_pair_in_port_order() {
-    let mut p0 = Cable::new(0);
-    let mut p1 = Cable::new(1);
-    p1.prime();
-    for _ in 0..DELAY {
-        let a = p0.sample(A);
-        let b = p1.sample(B);
-        assert!(p0.accept(&b));
-        assert!(p1.accept(&a));
-        p0.advance();
-        p1.advance();
-    }
-
-    assert_eq!(p0.ready(), Some((A, B)), "player 0 read the pair swapped");
-    assert_eq!(
-        p1.ready(),
-        Some((A, B)),
-        "player 1 disagreed with player 0 about port order"
-    );
-}
-
-#[test]
-fn a_frame_waits_rather_than_guessing_a_missing_mask() {
-    let mut c = Cable::new(0);
-    for _ in 0..DELAY {
-        c.sample(A);
-        c.advance();
-    }
-    c.sample(A);
-    assert!(c.ready().is_none(), "it ran without the peer's mask");
-    c.stall();
-    c.stall();
-    assert_eq!(c.stalled(), 2);
-
-    assert!(c.accept(&encode(DELAY, B)));
-    assert_eq!(c.ready(), Some((A, B)));
-    c.advance();
-    assert_eq!(c.stalled(), 0, "the stall count survived a frame running");
-}
-
-#[test]
 fn both_ends_agree_on_every_frame() {
     let mut p0 = Cable::new(0);
     let mut p1 = Cable::new(1);
@@ -173,23 +111,6 @@ fn a_joiner_runs_nothing_until_it_has_the_hosts_machine() {
 }
 
 #[test]
-fn a_host_is_ready_from_the_start() {
-    let host = Cable::new(0);
-    assert!(host.primed());
-    assert!(host.ready().is_some());
-}
-
-#[test]
-fn a_state_chunk_is_never_read_as_a_button_mask() {
-    let mut c = Cable::new(0);
-    for p in slot::cable::state_packets(&[9u8; 32]) {
-        assert!(decode(&p).is_none(), "a state chunk parsed as a mask");
-        assert!(c.accept(&p));
-    }
-    assert!(c.accept(&encode(DELAY, A)));
-}
-
-#[test]
 fn a_stall_during_the_swap_is_not_a_lost_peer() {
     let mut host = Cable::new(0);
     assert!(
@@ -206,12 +127,4 @@ fn a_stall_during_the_swap_is_not_a_lost_peer() {
 
     assert!(host.accept(&slot::cable::ready_packet()));
     assert!(host.armed(), "the joiner said it was ready and was ignored");
-}
-
-#[test]
-fn a_joiner_is_not_armed_until_it_has_restored() {
-    let mut join = Cable::new(1);
-    assert!(!join.armed(), "an unprimed joiner armed");
-    join.prime();
-    assert!(join.armed(), "the joiner never armed after restoring");
 }

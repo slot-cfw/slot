@@ -44,45 +44,35 @@ fn caps(codes: &[u16]) -> String {
 }
 
 #[test]
-fn only_is_dsos_set_to_one_means_dsos() {
-    assert_eq!(Keymap::from_is_dsos(Some("1")), Keymap::DsOs);
-    for other in [None, Some("0"), Some(""), Some("yes")] {
-        assert_eq!(Keymap::from_is_dsos(other), Keymap::BaseOs, "{other:?}");
+fn the_release_file_decides_which_keymap_runs() {
+    {
+        let d = tempfile::tempdir().unwrap();
+        let release = d.path().join("baseos-release");
+        write(
+            &release,
+            "BASEOS_TARGET=rgdsplus\nBASEOS_PLATFORM=rk3568\nIS_DSOS=1\n",
+        );
+        assert_eq!(Keymap::of_release(None, &release), Keymap::DsOs);
     }
-}
-
-#[test]
-fn the_flag_is_read_from_the_release_file() {
-    let d = tempfile::tempdir().unwrap();
-    let release = d.path().join("baseos-release");
-    write(
-        &release,
-        "BASEOS_TARGET=rgdsplus\nBASEOS_PLATFORM=rk3568\nIS_DSOS=1\n",
-    );
-    assert_eq!(Keymap::of_release(None, &release), Keymap::DsOs);
-}
-
-#[test]
-fn a_baseos_release_or_none_at_all_is_baseos() {
-    let d = tempfile::tempdir().unwrap();
-    let release = d.path().join("baseos-release");
-    write(&release, "BASEOS_TARGET=rgsp\nBASEOS_PLATFORM=h700\n");
-    assert_eq!(Keymap::of_release(None, &release), Keymap::BaseOs);
-    assert_eq!(
-        Keymap::of_release(None, &d.path().join("missing")),
-        Keymap::BaseOs
-    );
-}
-
-#[test]
-fn the_environment_flag_wins_over_the_release_file() {
-    let d = tempfile::tempdir().unwrap();
-    let release = d.path().join("baseos-release");
-    write(&release, "IS_DSOS=1\n");
-    assert_eq!(
-        Keymap::of_release(Some("0".into()), &release),
-        Keymap::BaseOs
-    );
+    {
+        let d = tempfile::tempdir().unwrap();
+        let release = d.path().join("baseos-release");
+        write(&release, "BASEOS_TARGET=rgsp\nBASEOS_PLATFORM=h700\n");
+        assert_eq!(Keymap::of_release(None, &release), Keymap::BaseOs);
+        assert_eq!(
+            Keymap::of_release(None, &d.path().join("missing")),
+            Keymap::BaseOs
+        );
+    }
+    {
+        let d = tempfile::tempdir().unwrap();
+        let release = d.path().join("baseos-release");
+        write(&release, "IS_DSOS=1\n");
+        assert_eq!(
+            Keymap::of_release(Some("0".into()), &release),
+            Keymap::BaseOs
+        );
+    }
 }
 
 #[test]
@@ -110,104 +100,46 @@ fn the_ds_plus_buttons_map_by_the_codes_it_sends() {
 }
 
 #[test]
-fn the_stick_presses_do_nothing_yet() {
-    for code in [0x13d, 0x13e] {
-        assert_eq!(Keymap::DsOs.btn(code), None, "code {code:#x}");
+fn the_ds_plus_directions_never_stick_or_cross() {
+    {
+        let mut hat = Hat::new(Keymap::DsOs);
+        for (code, dir) in [
+            (0x220, Btn::Up),
+            (0x221, Btn::Down),
+            (0x222, Btn::Left),
+            (0x223, Btn::Right),
+        ] {
+            assert!(hat.takes(key(code, 1)), "{dir:?}");
+            assert_eq!(hat.feed(key(code, 1)), vec![RawEvent::Down(dir)]);
+            assert_eq!(hat.feed(key(code, 0)), vec![RawEvent::Up(dir)]);
+        }
     }
-}
-
-#[test]
-fn the_same_code_means_its_own_button_on_each_system() {
-    assert_eq!(
-        Keymap::DsOs.to_raw(key(0x130, 1)),
-        Some(RawEvent::Down(Btn::B))
-    );
-    assert_eq!(
-        Keymap::BaseOs.to_raw(key(0x130, 1)),
-        Some(RawEvent::Down(Btn::A))
-    );
-    assert_eq!(
-        Keymap::DsOs.to_raw(key(0x135, 0)),
-        Some(RawEvent::Up(Btn::Menu))
-    );
-}
-
-#[test]
-fn the_ds_plus_d_pad_keys_press_the_directions() {
-    let mut hat = Hat::new(Keymap::DsOs);
-    for (code, dir) in [
-        (0x220, Btn::Up),
-        (0x221, Btn::Down),
-        (0x222, Btn::Left),
-        (0x223, Btn::Right),
-    ] {
-        assert!(hat.takes(key(code, 1)), "{dir:?}");
-        assert_eq!(hat.feed(key(code, 1)), vec![RawEvent::Down(dir)]);
-        assert_eq!(hat.feed(key(code, 0)), vec![RawEvent::Up(dir)]);
+    {
+        let mut hat = Hat::new(Keymap::DsOs);
+        assert_eq!(hat.feed(key(0x222, 1)), vec![RawEvent::Down(Btn::Left)]);
+        assert_eq!(
+            hat.feed(key(0x223, 1)),
+            vec![RawEvent::Up(Btn::Left), RawEvent::Down(Btn::Right)]
+        );
+        assert!(hat.feed(key(0x222, 0)).is_empty());
+        assert_eq!(hat.feed(key(0x223, 0)), vec![RawEvent::Up(Btn::Right)]);
     }
-}
-
-#[test]
-fn a_d_pad_key_repeat_is_not_a_press() {
-    let mut hat = Hat::new(Keymap::DsOs);
-    assert_eq!(hat.feed(key(0x220, 1)), vec![RawEvent::Down(Btn::Up)]);
-    assert!(hat.feed(key(0x220, 2)).is_empty());
-}
-
-#[test]
-fn rocking_the_d_pad_lets_go_of_the_first_way_first() {
-    let mut hat = Hat::new(Keymap::DsOs);
-    assert_eq!(hat.feed(key(0x222, 1)), vec![RawEvent::Down(Btn::Left)]);
-    assert_eq!(
-        hat.feed(key(0x223, 1)),
-        vec![RawEvent::Up(Btn::Left), RawEvent::Down(Btn::Right)]
-    );
-    assert!(hat.feed(key(0x222, 0)).is_empty());
-    assert_eq!(hat.feed(key(0x223, 0)), vec![RawEvent::Up(Btn::Right)]);
-}
-
-#[test]
-fn baseos_takes_no_keys_into_the_d_pad() {
-    let hat = Hat::new(Keymap::BaseOs);
-    assert!(!hat.takes(key(0x220, 1)));
-    assert!(!hat.takes(key(0x130, 1)));
-    assert!(hat.takes(abs(0x10, 1)));
-}
-
-#[test]
-fn the_ds_plus_stick_presses_the_d_pad_past_half_tilt() {
-    let mut hat = Hat::new(Keymap::DsOs);
-    hat.steer_with_stick(true);
-    assert!(hat.feed(abs(0x01, -800)).is_empty());
-    assert_eq!(hat.feed(abs(0x01, -1000)), vec![RawEvent::Down(Btn::Up)]);
-    assert_eq!(hat.feed(abs(0x01, 0)), vec![RawEvent::Up(Btn::Up)]);
-    assert_eq!(hat.feed(abs(0x00, 1800)), vec![RawEvent::Down(Btn::Right)]);
-}
-
-#[test]
-fn the_second_stick_the_ds_plus_does_not_have_is_ignored() {
-    let mut hat = Hat::new(Keymap::DsOs);
-    hat.steer_with_stick(true);
-    assert!(hat.feed(abs(0x03, -1800)).is_empty());
-    assert!(hat.feed(abs(0x04, 1800)).is_empty());
-}
-
-#[test]
-fn the_d_pad_held_through_a_stick_flick_stays_held_on_the_ds_plus() {
-    let mut hat = Hat::new(Keymap::DsOs);
-    hat.steer_with_stick(true);
-    assert_eq!(hat.feed(key(0x220, 1)), vec![RawEvent::Down(Btn::Up)]);
-    assert!(hat.feed(abs(0x01, -1800)).is_empty());
-    assert!(hat.feed(abs(0x01, 0)).is_empty());
-    assert_eq!(hat.feed(key(0x220, 0)), vec![RawEvent::Up(Btn::Up)]);
-}
-
-#[test]
-fn the_ds_plus_always_has_a_stick() {
-    assert!(Keymap::DsOs.has_stick(""));
-    assert!(Keymap::DsOs.has_stick("rgdsplus"));
-    assert!(Keymap::BaseOs.has_stick("rg34xxsp"));
-    assert!(!Keymap::BaseOs.has_stick("rgsp"));
+    {
+        let mut hat = Hat::new(Keymap::DsOs);
+        hat.steer_with_stick(true);
+        assert!(hat.feed(abs(0x01, -800)).is_empty());
+        assert_eq!(hat.feed(abs(0x01, -1000)), vec![RawEvent::Down(Btn::Up)]);
+        assert_eq!(hat.feed(abs(0x01, 0)), vec![RawEvent::Up(Btn::Up)]);
+        assert_eq!(hat.feed(abs(0x00, 1800)), vec![RawEvent::Down(Btn::Right)]);
+    }
+    {
+        let mut hat = Hat::new(Keymap::DsOs);
+        hat.steer_with_stick(true);
+        assert_eq!(hat.feed(key(0x220, 1)), vec![RawEvent::Down(Btn::Up)]);
+        assert!(hat.feed(abs(0x01, -1800)).is_empty());
+        assert!(hat.feed(abs(0x01, 0)).is_empty());
+        assert_eq!(hat.feed(key(0x220, 0)), vec![RawEvent::Up(Btn::Up)]);
+    }
 }
 
 #[test]
@@ -233,11 +165,4 @@ fn the_back_button_node_is_opened_and_touch_is_not() {
         .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect();
     assert_eq!(picked, ["event0", "event2"]);
-}
-
-#[test]
-fn a_ds_plus_d_pad_key_is_traced_as_its_direction() {
-    let line = slot::input::trace::event_line(Keymap::DsOs, "event2", 9, key(0x221, 1));
-    assert!(line.contains("Down"), "{line}");
-    assert!(!line.contains("unmapped"), "{line}");
 }

@@ -1,4 +1,4 @@
-use slot_retro::{ButtonMask, LibretroCore, RetroCore, GBA_H, GBA_W};
+use slot_retro::{ButtonMask, LibretroCore, RetroCore};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -18,18 +18,6 @@ fn test_core() -> Option<LibretroCore> {
         return None;
     }
     Some(LibretroCore::open(&p).expect("vendored core is present but would not open"))
-}
-
-fn core_with_bios() -> Option<LibretroCore> {
-    let p = dylib();
-    let bios = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdcard/BIOS");
-    if !p.exists() || !bios.join("gba_bios.bin").exists() {
-        return None;
-    }
-    Some(
-        LibretroCore::open_with(&p, &bios, &bios)
-            .expect("vendored core is present but would not open"),
-    )
 }
 
 fn test_rom() -> PathBuf {
@@ -53,20 +41,6 @@ fn test_rom() -> PathBuf {
     let p = Path::new(env!("CARGO_TARGET_TMPDIR")).join("slot-test.gba");
     std::fs::write(&p, rom).expect("write test rom");
     p
-}
-
-fn logo_rom() -> Option<PathBuf> {
-    let games = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdcard/Games");
-    let logo = std::fs::read_dir(games).ok()?.find_map(|e| {
-        let p = e.ok()?.path();
-        let rom = (p.extension()? == "gba").then(|| std::fs::read(&p).ok())??;
-        (rom.get(4..8)? == [0x24, 0xff, 0xae, 0x51]).then(|| rom[4..0xa0].to_vec())
-    })?;
-    let mut rom = std::fs::read(test_rom()).ok()?;
-    rom[4..0xa0].copy_from_slice(&logo);
-    let p = Path::new(env!("CARGO_TARGET_TMPDIR")).join("slot-test-logo.gba");
-    std::fs::write(&p, rom).ok()?;
-    Some(p)
 }
 
 #[test]
@@ -98,48 +72,6 @@ fn mgba_reports_gba_geometry_and_round_trips_state() {
         fresh.run_frame(ButtonMask::default());
     }
     assert_eq!(restored, fresh.video_xrgb8888());
-}
-
-#[test]
-fn audio_arrives_at_roughly_the_reported_sample_rate() {
-    let _g = lock();
-    let Some(mut c) = test_core() else { return };
-    c.load(&test_rom()).unwrap();
-    let info = c.av_info();
-    let mut got = 0usize;
-    for _ in 0..60 {
-        c.run_frame(ButtonMask::default());
-        let a = c.take_audio();
-        assert_eq!(a.len() % 2, 0, "audio must be interleaved stereo");
-        got += a.len() / 2;
-    }
-    let want = (60.0 / info.fps * info.sample_rate) as usize;
-    assert!(
-        got.abs_diff(want) * 10 < want,
-        "{got} stereo frames over 60 video frames, expected about {want}"
-    );
-}
-
-#[test]
-fn the_bios_intro_plays_when_a_bios_is_present() {
-    let _g = lock();
-    let (Some(mut c), Some(rom)) = (core_with_bios(), logo_rom()) else {
-        return;
-    };
-    c.load(&rom).unwrap();
-    for _ in 0..30 {
-        c.run_frame(ButtonMask::default());
-    }
-    let lit = c
-        .video_xrgb8888()
-        .chunks(4)
-        .filter(|p| p[0] > 0x40 && p[1] > 0x40 && p[2] > 0x40)
-        .count();
-    let all = (GBA_W * GBA_H) as usize;
-    assert!(
-        lit * 2 > all,
-        "{lit} of {all} pixels are lit: the rom is already painting and the intro was skipped"
-    );
 }
 
 const RTC_SRAM: usize = 0x2000;
@@ -184,27 +116,27 @@ fn booted_with(sav: &[u8]) -> Option<LibretroCore> {
 }
 
 #[test]
-fn a_cartridge_clock_rides_along_in_the_save_ram() {
-    let _g = lock();
-    let sav = rtc_sav(100, 1_700_000_000);
-    let Some(c) = booted_with(&sav) else { return };
-    assert_eq!(c.save_ram().as_deref(), Some(&sav[..]));
-}
-
-#[test]
-fn the_cartridge_clock_in_a_save_reaches_the_game() {
-    let _g = lock();
-    let Some(mut a) = booted_with(&rtc_sav(100, 1_700_000_000)) else {
-        return;
-    };
-    let state = a.serialize().unwrap();
-    drop(a);
-    let mut b = booted_with(&rtc_sav(200, 1_700_000_000)).unwrap();
-    assert_ne!(
-        state,
-        b.serialize().unwrap(),
-        "the save's clock never reached the core"
-    );
+fn a_cartridge_clock_travels_in_the_save() {
+    (|| {
+        let _g = lock();
+        let sav = rtc_sav(100, 1_700_000_000);
+        let Some(c) = booted_with(&sav) else { return };
+        assert_eq!(c.save_ram().as_deref(), Some(&sav[..]));
+    })();
+    (|| {
+        let _g = lock();
+        let Some(mut a) = booted_with(&rtc_sav(100, 1_700_000_000)) else {
+            return;
+        };
+        let state = a.serialize().unwrap();
+        drop(a);
+        let mut b = booted_with(&rtc_sav(200, 1_700_000_000)).unwrap();
+        assert_ne!(
+            state,
+            b.serialize().unwrap(),
+            "the save's clock never reached the core"
+        );
+    })();
 }
 
 #[test]

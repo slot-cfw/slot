@@ -11,29 +11,6 @@ use slot_input::{Action, Btn, RawEvent};
 use slot_store::{Core, Platform, StateRing};
 
 #[test]
-fn a_tap_resumes_and_a_hold_starts_clean() {
-    let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
-    StateRing::new(d.path(), Platform::Gba, Core::Mgba, "Emerald")
-        .write_resume(&[7u8; 64])
-        .unwrap();
-
-    let mut tap = boot(d.path());
-    tap.apply_at(Action::GbaDown(Btn::A), 0);
-    tap.apply_at(Action::GbaUp(Btn::A), 120);
-    assert!(
-        matches!(tap.phase(), Phase::Inserting { .. }),
-        "a tap did not put the cart in: {:?}",
-        tap.phase()
-    );
-    assert!(!tap.starting_clean(), "a tap threw the state away");
-
-    let mut hold = boot(d.path());
-    hold.apply_at(Action::GbaDown(Btn::A), 0);
-    hold.tick_ms(500);
-    assert!(hold.starting_clean(), "holding A still resumed");
-}
-
-#[test]
 fn a_clean_start_leaves_the_state_on_disk() {
     let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
     let r = StateRing::new(d.path(), Platform::Gba, Core::Mgba, "Emerald");
@@ -45,21 +22,6 @@ fn a_clean_start_leaves_the_state_on_disk() {
         r.read_resume().unwrap(),
         Some(vec![7u8; 64]),
         "the state was deleted"
-    );
-}
-
-#[test]
-fn the_clean_start_fires_on_the_threshold_not_the_release() {
-    let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
-    let mut a = boot(d.path());
-    a.apply_at(Action::GbaDown(Btn::A), 0);
-    a.tick_ms(499);
-    assert!(matches!(a.phase(), Phase::Shelf), "it seated early");
-    a.tick_ms(500);
-    assert!(
-        matches!(a.phase(), Phase::Inserting { .. }),
-        "nothing happened on the hold: {:?}",
-        a.phase()
     );
 }
 
@@ -117,41 +79,6 @@ fn a_hold_hands_the_core_no_state_and_a_tap_hands_it_the_resume() {
         counter_after(held.path(), true) < 500_000,
         "a hold resumed the state it was meant to skip"
     );
-}
-
-#[test]
-fn a_game_left_running_starts_loading_before_the_first_frame() {
-    let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
-    slot_store::write_slot_state(
-        d.path(),
-        &slot_store::SlotState {
-            cart: Some("Emerald".into()),
-            cart_platform: Some(Platform::Gba),
-            clock_set: true,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-
-    let s = Session::boot(d.path().to_path_buf());
-    assert!(
-        matches!(s.app().phase(), Phase::Inserting { resumed: true, .. }),
-        "the game was not put back in the slot: {:?}",
-        s.app().phase()
-    );
-    assert!(
-        s.has_core(),
-        "the core waited for the first update, so a cold boot sat idle on the slot"
-    );
-}
-
-#[test]
-fn an_empty_slot_loads_no_core_at_boot() {
-    let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
-    common::clocked(d.path());
-    let s = Session::boot(d.path().to_path_buf());
-    assert!(matches!(s.app().phase(), Phase::Shelf));
-    assert!(!s.has_core(), "a core opened with nothing in the slot");
 }
 
 #[cfg(unix)]

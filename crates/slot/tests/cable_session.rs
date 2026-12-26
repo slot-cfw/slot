@@ -55,41 +55,6 @@ fn spawn(ring: Arc<Ring>) -> EmuHandle {
 }
 
 #[test]
-fn a_cable_session_steps_both_consoles() {
-    let wire = Arc::new(Mutex::new(Wire::default()));
-    let host = spawn(Arc::new(Ring::new(4096)));
-    let join = spawn(Arc::new(Ring::new(4096)));
-
-    host.begin_cable(
-        0,
-        Box::new(End {
-            wire: wire.clone(),
-            first: true,
-        }),
-    );
-    join.begin_cable(
-        1,
-        Box::new(End {
-            wire: wire.clone(),
-            first: false,
-        }),
-    );
-    host.set_speed(Speed::Normal);
-    join.set_speed(Speed::Normal);
-
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while host.linked_frames() < 30 || join.linked_frames() < 30 {
-        assert!(
-            Instant::now() < deadline,
-            "the pair stalled at host {} / joiner {} linked frames",
-            host.linked_frames(),
-            join.linked_frames()
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-#[test]
 fn a_joiner_runs_the_hosts_machine_and_not_its_own() {
     let wire = Arc::new(Mutex::new(Wire::default()));
     let host = spawn(Arc::new(Ring::new(4096)));

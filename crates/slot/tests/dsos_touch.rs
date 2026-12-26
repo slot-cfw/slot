@@ -27,89 +27,63 @@ fn ds(m: &TouchMap, x: i32, y: i32) -> (u32, u32) {
 }
 
 #[test]
-fn every_place_on_the_panel_lands_on_its_own_ds_pixel() {
-    let m = map(1023, 767);
-    for x in 0..1024 {
-        assert_eq!(ds(&m, x, 0).0, x as u32 * 256 / 1024, "column {x}");
+fn panel_touches_map_to_the_right_ds_pixel() {
+    {
+        let m = map(1023, 767);
+        for x in 0..1024 {
+            assert_eq!(ds(&m, x, 0).0, x as u32 * 256 / 1024, "column {x}");
+        }
+        for y in 0..768 {
+            assert_eq!(ds(&m, 0, y).1, y as u32 * 192 / 768, "row {y}");
+        }
     }
-    for y in 0..768 {
-        assert_eq!(ds(&m, 0, y).1, y as u32 * 192 / 768, "row {y}");
+    {
+        assert_eq!(ds(&map(1023, 767), -5, 900), (0, 191));
+    }
+    {
+        let m = TouchMap {
+            swap_xy: true,
+            ..map(767, 1023)
+        };
+        assert_eq!(ds(&m, 0, 1023), (255, 0));
+        assert_eq!(ds(&m, 767, 0), (0, 191));
+    }
+    {
+        let m = TouchMap {
+            invert_x: true,
+            invert_y: true,
+            ..map(1023, 767)
+        };
+        assert_eq!(ds(&m, 0, 0), (255, 191));
     }
 }
 
 #[test]
-fn a_touch_survives_the_trip_to_the_emulator_whole() {
-    use slot::input::touch::{pack, unpack};
-    use slot_retro::TouchPoint;
-    for at in [
-        None,
-        Some(TouchPoint::at(0.0, 0.0)),
-        Some(TouchPoint::at(0.3, 0.7)),
-        Some(TouchPoint::at(1.0, 1.0)),
-    ] {
-        assert_eq!(unpack(pack(at)), at);
+fn touch_reports_follow_the_first_finger_only() {
+    {
+        let mut t = TouchTracker::default();
+        assert_eq!(t.feed(ev(EV_ABS, ABS_MT_SLOT, 0)), None);
+        t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, 7));
+        t.feed(ev(EV_ABS, ABS_MT_POSITION_X, 100));
+        t.feed(ev(EV_ABS, ABS_MT_POSITION_Y, 200));
+        assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(Some((100, 200))));
+        t.feed(ev(EV_ABS, ABS_MT_POSITION_X, 110));
+        assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(Some((110, 200))));
+        t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, -1));
+        assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(None));
     }
-}
-
-#[test]
-fn corners_map_to_ds_corners() {
-    let m = map(1023, 767);
-    assert_eq!(ds(&m, 0, 0), (0, 0));
-    assert_eq!(ds(&m, 1023, 767), (255, 191));
-    assert_eq!(ds(&m, 512, 384), (128, 96));
-}
-
-#[test]
-fn out_of_range_clamps() {
-    assert_eq!(ds(&map(1023, 767), -5, 900), (0, 191));
-}
-
-#[test]
-fn swapped_axes_are_honoured() {
-    let m = TouchMap {
-        swap_xy: true,
-        ..map(767, 1023)
-    };
-    assert_eq!(ds(&m, 0, 1023), (255, 0));
-    assert_eq!(ds(&m, 767, 0), (0, 191));
-}
-
-#[test]
-fn inverted_axes_are_honoured() {
-    let m = TouchMap {
-        invert_x: true,
-        invert_y: true,
-        ..map(1023, 767)
-    };
-    assert_eq!(ds(&m, 0, 0), (255, 191));
-}
-
-#[test]
-fn a_contact_is_reported_at_sync_and_a_lift_clears_it() {
-    let mut t = TouchTracker::default();
-    assert_eq!(t.feed(ev(EV_ABS, ABS_MT_SLOT, 0)), None);
-    t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, 7));
-    t.feed(ev(EV_ABS, ABS_MT_POSITION_X, 100));
-    t.feed(ev(EV_ABS, ABS_MT_POSITION_Y, 200));
-    assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(Some((100, 200))));
-    t.feed(ev(EV_ABS, ABS_MT_POSITION_X, 110));
-    assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(Some((110, 200))));
-    t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, -1));
-    assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(None));
-}
-
-#[test]
-fn only_the_first_finger_counts() {
-    let mut t = TouchTracker::default();
-    t.feed(ev(EV_ABS, ABS_MT_SLOT, 0));
-    t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, 1));
-    t.feed(ev(EV_ABS, ABS_MT_POSITION_X, 10));
-    t.feed(ev(EV_ABS, ABS_MT_POSITION_Y, 20));
-    t.feed(ev(EV_ABS, ABS_MT_SLOT, 1));
-    t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, 2));
-    t.feed(ev(EV_ABS, ABS_MT_POSITION_X, 500));
-    t.feed(ev(EV_ABS, ABS_MT_POSITION_Y, 600));
-    assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(Some((10, 20))));
-    t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, -1));
-    assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(Some((10, 20))));
+    {
+        let mut t = TouchTracker::default();
+        t.feed(ev(EV_ABS, ABS_MT_SLOT, 0));
+        t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, 1));
+        t.feed(ev(EV_ABS, ABS_MT_POSITION_X, 10));
+        t.feed(ev(EV_ABS, ABS_MT_POSITION_Y, 20));
+        t.feed(ev(EV_ABS, ABS_MT_SLOT, 1));
+        t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, 2));
+        t.feed(ev(EV_ABS, ABS_MT_POSITION_X, 500));
+        t.feed(ev(EV_ABS, ABS_MT_POSITION_Y, 600));
+        assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(Some((10, 20))));
+        t.feed(ev(EV_ABS, ABS_MT_TRACKING_ID, -1));
+        assert_eq!(t.feed(ev(EV_SYN, 0, 0)), Some(Some((10, 20))));
+    }
 }

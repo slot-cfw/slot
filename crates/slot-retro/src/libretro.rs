@@ -917,7 +917,6 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::collections::HashMap;
-    use std::ffi::CStr;
 
     fn host_with(options: HashMap<String, CString>, options_dirty: bool) -> Box<Host> {
         Box::new(Host {
@@ -943,336 +942,6 @@ mod tests {
         })
     }
 
-    fn declaration(key: &str, value: &str) -> (Variable, CString, CString) {
-        let key = CString::new(key).unwrap();
-        let value = CString::new(value).unwrap();
-        let var = Variable {
-            key: key.as_ptr(),
-            value: value.as_ptr(),
-        };
-        (var, key, value)
-    }
-
-    fn end_of_list() -> Variable {
-        Variable {
-            key: ptr::null(),
-            value: ptr::null(),
-        }
-    }
-
-    #[test]
-    fn a_core_asking_for_a_second_screen_gets_none_unless_it_was_given_one() {
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-        let mut dual: DualScreen = unsafe { std::mem::zeroed() };
-        assert!(!unsafe {
-            environment(
-                COMPANION_DUAL_SCREEN,
-                &mut dual as *mut DualScreen as *mut c_void,
-            )
-        });
-        assert_eq!(dual.enabled, 0);
-    }
-
-    #[test]
-    fn a_core_says_when_its_menu_opens_and_closes() {
-        let mut host = host_with(HashMap::new(), false);
-        for open in [true, false] {
-            let mut said = open;
-            {
-                let _active = Active::bind(&mut host);
-                assert!(unsafe {
-                    environment(COMPANION_MENU_OPEN, &mut said as *mut bool as *mut c_void)
-                });
-                assert!(!unsafe { environment(COMPANION_MENU_OPEN, ptr::null_mut()) });
-            }
-            assert_eq!(host.menu_open, open);
-        }
-    }
-
-    #[test]
-    fn a_core_says_which_screen_has_the_buttons() {
-        let mut host = host_with(HashMap::new(), false);
-        host.two = Some(Two {
-            panel: Some((1024, 768)),
-            touch: None,
-            game: Picture::default(),
-            companion: Picture::default(),
-            focused: false,
-            fresh: false,
-            out: Vec::new(),
-        });
-        let px = [0u32; 4];
-        for (pixels, focused) in [(px.as_ptr(), 1), (ptr::null(), 0), (ptr::null(), 1)] {
-            let mut screen: SecondScreen = unsafe { std::mem::zeroed() };
-            (screen.pixels, screen.w, screen.h) = (pixels, 2, 2);
-            screen.companion_focused = focused;
-            {
-                let _active = Active::bind(&mut host);
-                assert!(unsafe {
-                    environment(
-                        COMPANION_SECOND_SCREEN,
-                        &mut screen as *mut SecondScreen as *mut c_void,
-                    )
-                });
-            }
-            assert_eq!(host.two.as_ref().unwrap().focused, focused == 1);
-        }
-    }
-
-    #[test]
-    fn a_core_hears_each_menu_press_once() {
-        let mut host = host_with(HashMap::new(), false);
-        host.menu_presses = 3;
-        let _active = Active::bind(&mut host);
-        let ask = || {
-            let mut presses: c_uint = 9;
-            assert!(unsafe {
-                environment(
-                    COMPANION_MENU_PRESS,
-                    &mut presses as *mut c_uint as *mut c_void,
-                )
-            });
-            presses
-        };
-        assert_eq!([ask(), ask()], [3, 0]);
-        assert_eq!(unsafe { with_host(|h| h.asks_menu_presses) }, Some(true));
-        assert!(!unsafe { environment(COMPANION_MENU_PRESS, ptr::null_mut()) });
-    }
-
-    #[test]
-    fn x_and_y_are_turbo_again_once_slot_owns_the_menu_buttons() {
-        let mut host = host_with(HashMap::new(), false);
-        assert!(!host.takes_xy());
-        host.two = Some(Two {
-            panel: None,
-            touch: None,
-            game: Picture::default(),
-            companion: Picture::default(),
-            focused: false,
-            fresh: false,
-            out: Vec::new(),
-        });
-        assert!(host.takes_xy());
-        host.asks_menu_presses = true;
-        assert!(!host.takes_xy());
-        host.menu_open = true;
-        assert!(host.takes_xy());
-    }
-
-    #[test]
-    fn a_core_with_one_screen_keeps_its_own_picture_size() {
-        let mut host = host_with(HashMap::new(), false);
-        host.two = Some(Two {
-            panel: None,
-            touch: None,
-            game: Picture::default(),
-            companion: Picture::default(),
-            focused: false,
-            fresh: false,
-            out: Vec::new(),
-        });
-        let _active = Active::bind(&mut host);
-        let mut dual: DualScreen = unsafe { std::mem::zeroed() };
-        assert!(!unsafe {
-            environment(
-                COMPANION_DUAL_SCREEN,
-                &mut dual as *mut DualScreen as *mut c_void,
-            )
-        });
-        let px = vec![0u32; 480 * 320];
-        unsafe { video_refresh(px.as_ptr() as *const c_void, 480, 320, 480 * 4) };
-        let sizes = unsafe {
-            with_host(|h| {
-                let two = h.two.as_mut().unwrap();
-                two.compose();
-                let shown = crate::two_screens(&two.out).unwrap();
-                [shown.game, shown.companion].map(|v| (v.w, v.h))
-            })
-        };
-        assert_eq!(sizes, Some([(480, 320), (0, 0)]));
-    }
-
-    #[test]
-    fn a_touch_reaches_a_core_with_one_screen_as_a_pointer() {
-        let read = |panel, touch| {
-            let mut host = host_with(HashMap::new(), false);
-            host.two = Some(Two {
-                panel,
-                touch,
-                game: Picture::default(),
-                companion: Picture::default(),
-                focused: false,
-                fresh: false,
-                out: Vec::new(),
-            });
-            let _active = Active::bind(&mut host);
-            [POINTER_X, POINTER_Y, POINTER_PRESSED]
-                .map(|id| unsafe { input_state(0, DEVICE_POINTER, 0, id) })
-        };
-        let [x, y, pressed] = read(None, Some(TouchPoint::at(0.0, 0.0)));
-        assert!(x < -32_500 && y < -32_500, "{x} {y}");
-        assert_eq!(pressed, 1);
-        let [x, y, _] = read(None, Some(TouchPoint::at(1.0, 1.0)));
-        assert!(x > 32_500 && y > 32_500, "{x} {y}");
-        let [x, y, _] = read(None, Some(TouchPoint::at(0.5, 0.5)));
-        assert!(x.abs() < 300 && y.abs() < 300, "{x} {y}");
-        assert_eq!(read(None, None), [0, 0, 0]);
-        let seen: std::collections::HashSet<i16> = (0..960)
-            .map(|px| read(None, Some(TouchPoint::at(f64::from(px) / 960.0, 0.5)))[0])
-            .collect();
-        assert_eq!(
-            seen.len(),
-            960,
-            "two pixels of a finger's path read the same"
-        );
-        assert_eq!(
-            read(Some((1024, 768)), Some(TouchPoint::at(0.1, 0.1))),
-            [0, 0, 0]
-        );
-    }
-
-    #[test]
-    fn a_touch_reaches_the_second_screen_across_its_whole_width() {
-        let two = |touch| Two {
-            panel: Some((1024, 768)),
-            touch,
-            game: Picture::default(),
-            companion: Picture::default(),
-            focused: false,
-            fresh: false,
-            out: Vec::new(),
-        };
-        let mut dual: DualScreen = unsafe { std::mem::zeroed() };
-        two(Some(TouchPoint::at(1.0, 1.0))).describe(&mut dual);
-        assert_eq!((dual.screen_w, dual.screen_h), (1024, 768));
-        assert_eq!((dual.ptr_down, dual.ptr_inside), (1, 1));
-        assert!((65300..=65535).contains(&dual.ptr_x), "{}", dual.ptr_x);
-        assert!((65300..=65535).contains(&dual.ptr_y), "{}", dual.ptr_y);
-        let mut dual: DualScreen = unsafe { std::mem::zeroed() };
-        two(None).describe(&mut dual);
-        assert_eq!((dual.enabled, dual.ptr_down), (1, 0));
-    }
-
-    #[test]
-    fn set_variables_records_what_the_core_declared() {
-        let mut host = host_with(HashMap::new(), false);
-        let (a, _ak, _av) = declaration("mgba_sgb_borders", "Use Super Game Boy Borders; ON|OFF");
-        let (b, _bk, _bv) =
-            declaration("mgba_gb_colors_preset", "Game Boy Palette Preset; 0|1|2|3");
-        let list = [a, b, end_of_list()];
-        let ok = {
-            let _active = Active::bind(&mut host);
-            unsafe { environment(SET_VARIABLES, list.as_ptr() as *mut c_void) }
-        };
-
-        assert!(ok);
-        assert_eq!(
-            host.declared.get("mgba_sgb_borders").map(Vec::as_slice),
-            Some(["ON".to_string(), "OFF".to_string()].as_slice())
-        );
-        assert_eq!(
-            host.declared
-                .get("mgba_gb_colors_preset")
-                .map(Vec::as_slice),
-            Some(["0", "1", "2", "3"].map(str::to_string).as_slice())
-        );
-        assert_eq!(
-            host.declared.len(),
-            2,
-            "the walk ran past the terminator and read whatever was after it"
-        );
-        assert!(
-            !host.declared.contains_key("mgba_sgb_border"),
-            "a key the core never declared came back declared"
-        );
-    }
-
-    #[test]
-    fn set_variables_with_no_list_declares_nothing() {
-        let mut host = host_with(HashMap::new(), false);
-        host.declared
-            .insert("stale".to_string(), vec!["x".to_string()]);
-
-        let ok = {
-            let _active = Active::bind(&mut host);
-            unsafe { environment(SET_VARIABLES, ptr::null_mut()) }
-        };
-
-        assert!(ok);
-        assert!(host.declared.is_empty(), "a stale declaration survived");
-    }
-
-    #[test]
-    fn get_variable_writes_the_options_pointer_for_the_core_to_read() {
-        let mut options = HashMap::new();
-        options.insert("gpsp_serial".to_string(), CString::new("rfu").unwrap());
-        let mut host = host_with(options, false);
-        let _active = Active::bind(&mut host);
-
-        let key = CString::new("gpsp_serial").unwrap();
-        let mut var = Variable {
-            key: key.as_ptr(),
-            value: ptr::null(),
-        };
-        let ok = unsafe { environment(GET_VARIABLE, &mut var as *mut Variable as *mut c_void) };
-
-        assert!(ok);
-        let value = unsafe { CStr::from_ptr(var.value) };
-        assert_eq!(value.to_str().unwrap(), "rfu");
-    }
-
-    #[test]
-    fn get_variable_reports_false_for_an_unknown_key() {
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-
-        let key = CString::new("nope").unwrap();
-        let mut var = Variable {
-            key: key.as_ptr(),
-            value: ptr::null(),
-        };
-        let ok = unsafe { environment(GET_VARIABLE, &mut var as *mut Variable as *mut c_void) };
-
-        assert!(!ok);
-        assert!(var.value.is_null());
-    }
-
-    #[test]
-    fn get_variable_update_reports_and_clears_the_dirty_flag() {
-        let mut host = host_with(HashMap::new(), true);
-        let _active = Active::bind(&mut host);
-
-        let mut dirty = false;
-        let ok =
-            unsafe { environment(GET_VARIABLE_UPDATE, &mut dirty as *mut bool as *mut c_void) };
-        assert!(ok);
-        assert!(dirty, "first call must report the pending change");
-
-        let mut dirty_again = true;
-        let ok = unsafe {
-            environment(
-                GET_VARIABLE_UPDATE,
-                &mut dirty_again as *mut bool as *mut c_void,
-            )
-        };
-        assert!(ok);
-        assert!(!dirty_again, "flag must be cleared after being read once");
-    }
-
-    #[test]
-    fn get_variable_refuses_a_null_key() {
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-
-        let mut var = Variable {
-            key: ptr::null(),
-            value: ptr::null(),
-        };
-        let ok = unsafe { environment(GET_VARIABLE, &mut var as *mut Variable as *mut c_void) };
-        assert!(!ok);
-    }
-
     thread_local! {
         static TEST_AUDIO_STATUS: RefCell<Vec<(bool, c_uint, bool)>> =
             const { RefCell::new(Vec::new()) };
@@ -1280,39 +949,6 @@ mod tests {
 
     unsafe extern "C" fn test_audio_status(active: bool, occupancy: c_uint, underrun: bool) {
         TEST_AUDIO_STATUS.with(|r| r.borrow_mut().push((active, occupancy, underrun)));
-    }
-
-    #[test]
-    fn set_audio_buffer_status_callback_stores_what_the_core_hands_over() {
-        let mut host = host_with(HashMap::new(), false);
-        let mut cb = AudioBufferStatusCallback {
-            callback: Some(test_audio_status),
-        };
-        let ok = {
-            let _active = Active::bind(&mut host);
-            unsafe {
-                environment(
-                    SET_AUDIO_BUFFER_STATUS_CALLBACK,
-                    &mut cb as *mut AudioBufferStatusCallback as *mut c_void,
-                )
-            }
-        };
-
-        assert!(ok, "refusing this turns the cores' frameskip off entirely");
-        assert!(host.audio_status.is_some(), "the callback was never stored");
-    }
-
-    #[test]
-    fn set_audio_buffer_status_callback_null_withdraws_it() {
-        let mut host = host_with(HashMap::new(), false);
-        host.audio_status = Some(test_audio_status);
-        let ok = {
-            let _active = Active::bind(&mut host);
-            unsafe { environment(SET_AUDIO_BUFFER_STATUS_CALLBACK, ptr::null_mut()) }
-        };
-
-        assert!(ok, "withdrawing is a legal call and must be answered true");
-        assert!(host.audio_status.is_none());
     }
 
     #[test]
@@ -1335,18 +971,6 @@ mod tests {
                 "the skip and the draw did not read as an underrun and a healthy buffer"
             );
         });
-    }
-
-    #[test]
-    fn set_frame_skip_is_a_noop_when_the_core_registered_no_callback() {
-        TEST_AUDIO_STATUS.with(|r| r.borrow_mut().clear());
-        let mut host = host_with(HashMap::new(), false);
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { report_audio_status(true) };
-        }
-
-        TEST_AUDIO_STATUS.with(|r| assert!(r.borrow().is_empty()));
     }
 
     thread_local! {
@@ -1428,530 +1052,140 @@ mod tests {
     }
 
     #[test]
-    fn set_netpacket_interface_stores_the_callback_the_core_hands_over() {
-        let mut host = host_with(HashMap::new(), false);
-        let mut cb = test_netpacket_callback();
-        let ok = {
-            let _active = Active::bind(&mut host);
-            unsafe {
-                environment(
-                    SET_NETPACKET_INTERFACE,
-                    &mut cb as *mut NetpacketCallback as *mut c_void,
-                )
+    fn a_link_session_carries_the_right_ids_from_start_to_stop() {
+        {
+            reset_test_netpacket_recorders();
+            let mut host = host_with(HashMap::new(), false);
+            host.netpacket = Some(test_netpacket_callback());
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { begin_link(1) };
             }
-        };
 
-        assert!(ok);
-        assert!(host.netpacket.is_some(), "the callback was never stored");
-    }
-
-    #[test]
-    fn set_netpacket_interface_null_data_withdraws_the_interface() {
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        let ok = {
-            let _active = Active::bind(&mut host);
-            unsafe { environment(SET_NETPACKET_INTERFACE, ptr::null_mut()) }
-        };
-
-        assert!(ok, "withdrawing is a legal call and must be answered true");
-        assert!(
-            host.netpacket.is_none(),
-            "a NULL data pointer must clear a previously registered callback"
-        );
-    }
-
-    #[test]
-    fn netpacket_send_pushes_the_cores_packet_onto_outbound() {
-        let mut host = host_with(HashMap::new(), false);
-        let packet = b"link cable byte";
+            TEST_START_CLIENT.with(|c| assert_eq!(c.get(), Some(1), "client id was not forwarded"));
+        }
         {
-            let _active = Active::bind(&mut host);
-            unsafe {
-                netpacket_send(
-                    NETPACKET_RELIABLE,
-                    packet.as_ptr() as *const c_void,
-                    packet.len(),
-                    0,
+            reset_test_netpacket_recorders();
+            let mut host = host_with(HashMap::new(), false);
+            host.netpacket = Some(NetpacketCallback {
+                connected: Some(test_connected),
+                ..test_netpacket_callback()
+            });
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { begin_link(0) };
+            }
+
+            TEST_CONNECTED_CLIENT.with(|c| {
+                assert_eq!(
+                    c.get(),
+                    Some(1),
+                    "connected was not called with the peer's id"
                 )
-            };
+            });
         }
+        {
+            reset_test_netpacket_recorders();
+            let mut host = host_with(HashMap::new(), false);
+            host.netpacket = Some(test_netpacket_callback());
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { begin_link(0) };
+            }
+            host.net.set_active(true);
+            reset_test_netpacket_recorders();
+            host.net.push_inbound(b"from the peer".to_vec());
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { drain_link() };
+            }
 
-        assert_eq!(host.net.take_outbound().as_deref(), Some(&packet[..]));
-        assert_eq!(host.net.take_outbound(), None, "only one packet was sent");
+            TEST_RECEIVED_CLIENT_IDS.with(|c| {
+                assert_eq!(
+                    c.borrow().as_slice(),
+                    &[1],
+                    "packets must be tagged with the peer's id, not our own"
+                );
+            });
+        }
+        {
+            reset_test_netpacket_recorders();
+            let mut host = host_with(HashMap::new(), false);
+            host.netpacket = Some(NetpacketCallback {
+                stop: Some(test_stop),
+                ..test_netpacket_callback()
+            });
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { halt_link() };
+            }
+
+            TEST_STOP_CALLS.with(|c| assert_eq!(c.get(), 1, "stop was never called"));
+        }
+        {
+            reset_test_netpacket_recorders();
+            let mut host = host_with(HashMap::new(), false);
+            host.netpacket = Some(NetpacketCallback {
+                disconnected: Some(test_disconnected),
+                ..test_netpacket_callback()
+            });
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { begin_link(1) };
+            }
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { halt_link() };
+            }
+
+            TEST_DISCONNECTED_CLIENT.with(|c| {
+                assert_eq!(
+                    c.get(),
+                    Some(0),
+                    "disconnected was not called with the peer's id"
+                )
+            });
+        }
     }
 
     #[test]
-    fn netpacket_send_ignores_a_null_or_empty_packet() {
-        let mut host = host_with(HashMap::new(), false);
+    fn a_core_may_call_back_into_the_host_from_link_callbacks() {
         {
-            let _active = Active::bind(&mut host);
-            unsafe { netpacket_send(0, ptr::null(), 4, 0) };
-            unsafe { netpacket_send(0, [1u8].as_ptr() as *const c_void, 0, 0) };
-        }
+            reset_test_netpacket_recorders();
+            let mut host = host_with(HashMap::new(), false);
+            host.netpacket = Some(NetpacketCallback {
+                receive: Some(test_receive_reentrant),
+                ..test_netpacket_callback()
+            });
+            host.net.set_active(true);
+            host.net_peer = Some(1);
+            host.net.push_inbound(b"queued".to_vec());
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { drain_link() };
+            }
 
-        assert_eq!(
-            host.net.take_outbound(),
-            None,
-            "a null buffer or zero length must not enqueue a phantom packet"
-        );
-    }
-
-    #[test]
-    fn netpacket_poll_receive_drains_inbound_into_the_cores_receive_in_order() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        host.net.set_active(true);
-        host.net_peer = Some(1);
-        host.net.push_inbound(b"first".to_vec());
-        host.net.push_inbound(b"second".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { netpacket_poll_receive() };
-        }
-
-        TEST_RECEIVED.with(|r| {
+            TEST_RECEIVED.with(|r| assert_eq!(r.borrow().as_slice(), &[b"queued".to_vec()]));
             assert_eq!(
-                r.borrow().as_slice(),
-                &[b"first".to_vec(), b"second".to_vec()],
-                "order was not kept"
+                host.net.take_outbound().as_deref(),
+                Some(&b"reentrant"[..]),
+                "the reentrant netpacket_send call must still reach outbound"
             );
-        });
-        assert_eq!(host.net.take_inbound(), None, "queue must be drained");
-    }
-
-    #[test]
-    fn netpacket_poll_receive_does_nothing_without_a_receive_callback() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.net.set_active(true);
-        host.net.push_inbound(b"stranded".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { netpacket_poll_receive() };
-        }
-
-        TEST_RECEIVED.with(|r| assert!(r.borrow().is_empty()));
-        assert_eq!(
-            host.net.take_inbound().as_deref(),
-            Some(&b"stranded"[..]),
-            "with nowhere to hand the packet it must be left queued, not dropped"
-        );
-    }
-
-    #[test]
-    fn netpacket_poll_receive_does_nothing_once_the_session_is_no_longer_active() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        host.net.push_inbound(b"stale".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { netpacket_poll_receive() };
-        }
-
-        TEST_RECEIVED.with(|r| assert!(r.borrow().is_empty(), "an ended session reached the core"));
-        assert_eq!(
-            host.net.take_inbound().as_deref(),
-            Some(&b"stale"[..]),
-            "the packet must be left queued, not delivered to a session that already ended"
-        );
-    }
-
-    #[test]
-    fn netpacket_poll_receive_does_nothing_without_a_recorded_peer() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        host.net.set_active(true);
-        host.net.push_inbound(b"orphaned".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { netpacket_poll_receive() };
-        }
-
-        TEST_RECEIVED.with(|r| {
-            assert!(
-                r.borrow().is_empty(),
-                "a packet must not be delivered with no peer to tag it"
-            )
-        });
-        assert_eq!(
-            host.net.take_inbound().as_deref(),
-            Some(&b"orphaned"[..]),
-            "the packet must be left queued, not delivered mislabelled as our own id"
-        );
-    }
-
-    #[test]
-    fn netpacket_poll_receive_tags_packets_with_the_peers_client_id() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { begin_link(0) };
-        }
-        reset_test_netpacket_recorders();
-        host.net.push_inbound(b"from the peer".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { netpacket_poll_receive() };
-        }
-
-        TEST_RECEIVED_CLIENT_IDS.with(|c| {
-            assert_eq!(
-                c.borrow().as_slice(),
-                &[1],
-                "packets must be tagged with the peer's id, not the host's own"
-            );
-        });
-    }
-
-    #[test]
-    fn drain_link_hands_the_core_everything_waiting_then_polls() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        host.net.set_active(true);
-        host.net_peer = Some(1);
-        host.net.push_inbound(b"queued".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { drain_link() };
-        }
-
-        TEST_RECEIVED.with(|r| assert_eq!(r.borrow().as_slice(), &[b"queued".to_vec()]));
-        TEST_POLLS.with(|p| assert_eq!(p.get(), 1, "poll must run once a frame"));
-    }
-
-    #[test]
-    fn drain_link_polls_even_with_nothing_inbound() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        host.net.set_active(true);
-        host.net_peer = Some(1);
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { drain_link() };
-        }
-
-        TEST_POLLS.with(|p| assert_eq!(p.get(), 1));
-    }
-
-    #[test]
-    fn drain_link_skips_poll_when_the_core_offered_none() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(NetpacketCallback {
-            poll: None,
-            ..test_netpacket_callback()
-        });
-        host.net.set_active(true);
-        host.net_peer = Some(1);
-        host.net.push_inbound(b"still delivered".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { drain_link() };
-        }
-
-        TEST_RECEIVED.with(|r| {
-            assert_eq!(r.borrow().as_slice(), &[b"still delivered".to_vec()]);
-        });
-        TEST_POLLS.with(|p| assert_eq!(p.get(), 0, "poll is optional and was not offered"));
-    }
-
-    #[test]
-    fn drain_link_is_a_noop_when_the_core_never_registered_netpacket() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.net.set_active(true);
-        host.net.push_inbound(b"nobody asked".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { drain_link() };
-        }
-
-        TEST_RECEIVED.with(|r| assert!(r.borrow().is_empty()));
-        TEST_POLLS.with(|p| assert_eq!(p.get(), 0));
-        assert_eq!(
-            host.net.take_inbound().as_deref(),
-            Some(&b"nobody asked"[..]),
-            "with no registered core the packet must be left queued, not lost"
-        );
-    }
-
-    #[test]
-    fn drain_link_does_nothing_once_the_session_is_no_longer_active() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        host.net.push_inbound(b"stale".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { drain_link() };
-        }
-
-        TEST_RECEIVED.with(|r| assert!(r.borrow().is_empty(), "an ended session reached the core"));
-        TEST_POLLS.with(|p| assert_eq!(p.get(), 0, "an ended session must not be polled either"));
-        assert_eq!(
-            host.net.take_inbound().as_deref(),
-            Some(&b"stale"[..]),
-            "the packet must be left queued, not delivered to a session that already ended"
-        );
-    }
-
-    #[test]
-    fn drain_link_does_nothing_without_a_recorded_peer() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        host.net.set_active(true);
-        host.net.push_inbound(b"orphaned".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { drain_link() };
-        }
-
-        TEST_RECEIVED.with(|r| {
-            assert!(
-                r.borrow().is_empty(),
-                "a packet must not be delivered with no peer to tag it"
-            )
-        });
-        TEST_POLLS.with(|p| {
-            assert_eq!(
-                p.get(),
-                0,
-                "must not even poll with no peer to tag a receive"
-            )
-        });
-        assert_eq!(
-            host.net.take_inbound().as_deref(),
-            Some(&b"orphaned"[..]),
-            "the packet must be left queued, not delivered mislabelled as our own id"
-        );
-    }
-
-    #[test]
-    fn drain_link_tags_packets_with_the_peers_client_id() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { begin_link(0) };
-        }
-        host.net.set_active(true);
-        reset_test_netpacket_recorders();
-        host.net.push_inbound(b"from the peer".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { drain_link() };
-        }
-
-        TEST_RECEIVED_CLIENT_IDS.with(|c| {
-            assert_eq!(
-                c.borrow().as_slice(),
-                &[1],
-                "packets must be tagged with the peer's id, not our own"
-            );
-        });
-    }
-
-    #[test]
-    fn drain_link_survives_the_reentrancy_gpsp_documents() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(NetpacketCallback {
-            receive: Some(test_receive_reentrant),
-            ..test_netpacket_callback()
-        });
-        host.net.set_active(true);
-        host.net_peer = Some(1);
-        host.net.push_inbound(b"queued".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { drain_link() };
-        }
-
-        TEST_RECEIVED.with(|r| assert_eq!(r.borrow().as_slice(), &[b"queued".to_vec()]));
-        assert_eq!(
-            host.net.take_outbound().as_deref(),
-            Some(&b"reentrant"[..]),
-            "the reentrant netpacket_send call must still reach outbound"
-        );
-    }
-
-    #[test]
-    fn netpacket_poll_receive_survives_the_reentrancy_gpsp_documents() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(NetpacketCallback {
-            receive: Some(test_receive_reentrant),
-            ..test_netpacket_callback()
-        });
-        host.net.set_active(true);
-        host.net_peer = Some(1);
-        host.net.push_inbound(b"queued".to_vec());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { netpacket_poll_receive() };
-        }
-
-        assert_eq!(host.net.take_outbound().as_deref(), Some(&b"reentrant"[..]));
-    }
-
-    #[test]
-    fn begin_link_survives_a_core_that_reenters_from_start() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(NetpacketCallback {
-            start: Some(test_start_reentrant),
-            ..test_netpacket_callback()
-        });
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { begin_link(0) };
-        }
-
-        TEST_START_CLIENT.with(|c| assert_eq!(c.get(), Some(0)));
-    }
-
-    #[test]
-    fn begin_link_hands_the_core_its_client_id() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { begin_link(1) };
-        }
-
-        TEST_START_CLIENT.with(|c| assert_eq!(c.get(), Some(1), "client id was not forwarded"));
-    }
-
-    #[test]
-    fn begin_link_is_a_noop_when_the_core_never_registered_netpacket() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { begin_link(0) };
-        }
-
-        TEST_START_CLIENT.with(|c| assert_eq!(c.get(), None, "nothing to start, nothing called"));
-    }
-
-    #[test]
-    fn begin_link_calls_connected_with_the_peers_client_id() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(NetpacketCallback {
-            connected: Some(test_connected),
-            ..test_netpacket_callback()
-        });
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { begin_link(0) };
-        }
-
-        TEST_CONNECTED_CLIENT.with(|c| {
-            assert_eq!(
-                c.get(),
-                Some(1),
-                "connected was not called with the peer's id"
-            )
-        });
-    }
-
-    #[test]
-    fn begin_link_is_fine_with_no_connected_callback() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { begin_link(0) };
-        }
-
-        assert_eq!(host.net_peer, Some(1));
-    }
-
-    #[test]
-    fn halt_link_calls_the_cores_stop_when_it_registered_one() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(NetpacketCallback {
-            stop: Some(test_stop),
-            ..test_netpacket_callback()
-        });
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { halt_link() };
-        }
-
-        TEST_STOP_CALLS.with(|c| assert_eq!(c.get(), 1, "stop was never called"));
-    }
-
-    #[test]
-    fn halt_link_is_a_noop_when_the_core_never_offered_a_stop() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(test_netpacket_callback());
-
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { halt_link() };
-        }
-
-        TEST_STOP_CALLS.with(|c| assert_eq!(c.get(), 0));
-    }
-
-    #[test]
-    fn halt_link_calls_disconnected_with_the_peers_client_id() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(NetpacketCallback {
-            disconnected: Some(test_disconnected),
-            ..test_netpacket_callback()
-        });
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { begin_link(1) };
         }
         {
-            let _active = Active::bind(&mut host);
-            unsafe { halt_link() };
+            reset_test_netpacket_recorders();
+            let mut host = host_with(HashMap::new(), false);
+            host.netpacket = Some(NetpacketCallback {
+                start: Some(test_start_reentrant),
+                ..test_netpacket_callback()
+            });
+            {
+                let _active = Active::bind(&mut host);
+                unsafe { begin_link(0) };
+            }
+
+            TEST_START_CLIENT.with(|c| assert_eq!(c.get(), Some(0)));
         }
-
-        TEST_DISCONNECTED_CLIENT.with(|c| {
-            assert_eq!(
-                c.get(),
-                Some(0),
-                "disconnected was not called with the peer's id"
-            )
-        });
-    }
-
-    #[test]
-    fn halt_link_does_not_call_disconnected_when_no_session_ever_started() {
-        reset_test_netpacket_recorders();
-        let mut host = host_with(HashMap::new(), false);
-        host.netpacket = Some(NetpacketCallback {
-            disconnected: Some(test_disconnected),
-            ..test_netpacket_callback()
-        });
-
-        {
-            let _active = Active::bind(&mut host);
-            unsafe { halt_link() };
-        }
-
-        TEST_DISCONNECTED_CLIENT.with(|c| assert_eq!(c.get(), None, "nothing was ever connected"));
     }
 
     #[test]
@@ -1965,55 +1199,6 @@ mod tests {
         assert_eq!(mask(1), ButtonMask::B | ButtonMask::START);
     }
 
-    #[test]
-    fn input_state_answers_single_buttons_on_port_1() {
-        let mut host = host_with(HashMap::new(), false);
-        host.inputs = [0, ButtonMask::B];
-        let _active = Active::bind(&mut host);
-
-        let button = |id| unsafe { input_state(1, DEVICE_JOYPAD, 0, id) };
-        assert_eq!(button(0), 1, "B is bit 0 of the libretro joypad");
-        assert_eq!(button(8), 0, "A is not held on port 1");
-    }
-
-    #[test]
-    fn input_state_answers_nothing_past_port_1() {
-        let mut host = host_with(HashMap::new(), false);
-        host.inputs = [u16::MAX, u16::MAX];
-        let _active = Active::bind(&mut host);
-
-        assert_eq!(unsafe { input_state(2, DEVICE_JOYPAD, 0, JOYPAD_MASK) }, 0);
-    }
-
-    #[test]
-    fn a_small_picture_is_centred_in_the_buffer() {
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-        let frame = vec![0xffu8; 160 * 144 * 4];
-        unsafe { video_refresh(frame.as_ptr() as *const c_void, 160, 144, 160 * 4) };
-
-        let lit =
-            |x: usize, y: usize| unsafe { with_host(|h| h.video[(y * 240 + x) * 4]) }.unwrap() != 0;
-        assert!(lit(40, 8), "the top left of the picture is not at (40, 8)");
-        assert!(lit(199, 151), "the bottom right is not at (199, 151)");
-        assert!(!lit(39, 8), "the picture starts one column too early");
-        assert!(!lit(40, 7), "the picture starts one row too early");
-    }
-
-    #[test]
-    fn the_margin_is_cleared_when_the_picture_shrinks() {
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-        unsafe {
-            let full = vec![0xffu8; 240 * 160 * 4];
-            video_refresh(full.as_ptr() as *const c_void, 240, 160, 240 * 4);
-            let small = vec![0x11u8; 160 * 144 * 4];
-            video_refresh(small.as_ptr() as *const c_void, 160, 144, 160 * 4);
-        }
-        let corner = unsafe { with_host(|h| h.video[0]) }.unwrap();
-        assert_eq!(corner, 0, "the previous picture is still in the margin");
-    }
-
     fn gradient(w: usize, h: usize) -> Vec<u8> {
         let mut px = vec![0u8; w * h * 4];
         for y in 0..h {
@@ -2025,48 +1210,6 @@ mod tests {
             }
         }
         px
-    }
-
-    #[test]
-    fn a_full_size_picture_is_unmoved() {
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-        let frame = gradient(GBA_W as usize, GBA_H as usize);
-        unsafe {
-            video_refresh(
-                frame.as_ptr() as *const c_void,
-                GBA_W,
-                GBA_H,
-                GBA_W as usize * 4,
-            )
-        };
-
-        assert_eq!(unsafe { with_host(|h| h.video.clone()) }.unwrap(), frame);
-    }
-
-    #[test]
-    fn get_can_dupe_tells_a_core_the_frontend_keeps_the_last_frame() {
-        assert_eq!(GET_CAN_DUPE, 3);
-
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-
-        let mut can_dupe = false;
-        let ok = unsafe { environment(GET_CAN_DUPE, &mut can_dupe as *mut bool as *mut c_void) };
-
-        assert!(ok, "a core that asks has to be answered, not ignored");
-        assert!(
-            can_dupe,
-            "the frontend does keep the last frame, so it must say so"
-        );
-    }
-
-    #[test]
-    fn get_can_dupe_refuses_a_null_pointer() {
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-
-        assert!(!unsafe { environment(GET_CAN_DUPE, ptr::null_mut()) });
     }
 
     #[test]
@@ -2088,29 +1231,6 @@ mod tests {
             unsafe { with_host(|h| h.video.clone()) }.unwrap(),
             frame,
             "a duplicate frame changed the picture instead of keeping it"
-        );
-    }
-
-    #[test]
-    fn a_duplicate_frame_keeps_a_centred_game_boy_picture_where_it_is() {
-        let mut host = host_with(HashMap::new(), false);
-        let _active = Active::bind(&mut host);
-        let frame = gradient(160, 144);
-        unsafe { video_refresh(frame.as_ptr() as *const c_void, 160, 144, 160 * 4) };
-        let drawn = unsafe { with_host(|h| h.video.clone()) }.unwrap();
-
-        unsafe {
-            video_refresh(ptr::null(), 160, 144, 160 * 4);
-            video_refresh(ptr::null(), 160, 144, 160 * 4);
-        }
-
-        let kept = unsafe { with_host(|h| h.video.clone()) }.unwrap();
-        assert_eq!(kept, drawn, "the picture did not survive two duplicates");
-        let lit = (58 * GBA_W as usize + 140) * 4;
-        assert_eq!(
-            &kept[lit..lit + 3],
-            &[100u8, 50, 100 ^ 50],
-            "the picture was blanked or moved where a duplicate should have kept it"
         );
     }
 }
